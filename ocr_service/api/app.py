@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, ValidationError as PydanticValidationError
 
 from ..config import Settings, load_settings
@@ -21,6 +22,7 @@ from ..domain.models import (
 )
 from ..domain.confidence import rank_for_review
 from ..export.basic import to_csv, to_json, to_txt
+from ..export.rich import ExportError, to_docx, to_searchable_pdf
 from ..jobs import JobManager
 from ..pipeline import Pipeline, sha256
 from ..providers.registry import ConsentError, ProviderRegistry, build_default_registry, check_upload_consent
@@ -50,6 +52,11 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
 
     app = FastAPI(title="Document Analyzer / Extractor service", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
+    cors = [o.strip() for o in os.environ.get("ANALYZER_CORS_ORIGINS", "").split(",") if o.strip()]
+    if cors:  # only for browser-based development; the desktop app needs no CORS
+        from fastapi.middleware.cors import CORSMiddleware
+
+        app.add_middleware(CORSMiddleware, allow_origins=cors, allow_methods=["*"], allow_headers=["*"])
     app.state.storage = storage
     app.state.jobs = jobs
     app.state.registry = registry
@@ -164,7 +171,56 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
             return PlainTextResponse(to_txt(res))
         if fmt == "csv":
             return Response(to_csv(res), media_type="text/csv")
-        raise HTTPException(400, "supported formats now: json, txt, csv (docx and searchable pdf come in Stage 6)")
+        if fmt == "docx":
+            return Response(to_docx(res), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        if fmt == "pdf":
+            try:
+                data, warns = to_searchable_pdf(res, storage)
+            except ExportError as e:
+                raise HTTPException(400, str(e))
+            return Response(data, media_type="application/pdf",
+                            headers={"X-Export-Warnings": " | ".join(warns).encode("ascii", "replace").decode()})
+        raise HTTPException(400, "supported formats: json, txt, csv, docx, pdf")
+
+    @app.get("/documents/{document_id}/pages/{page_index}/image")
+    def page_image(document_id: str, page_index: int):
+        res = _doc(document_id)
+        page = next((p for p in res.pages if p.index == page_index), None)
+        if page is None or not page.rendered_ref:
+            raise HTTPException(404, "page image not available")
+        try:
+            path = storage.resolve_ref(page.rendered_ref)
+        except StorageError:
+            raise HTTPException(400, "bad reference")
+        if not path.exists():
+            raise HTTPException(410, "page image was cleaned up; reprocess the document to recreate it")
+        return FileResponse(path, media_type="image/png")
+
+    @app.post("/documents/{document_id}/reprocess", status_code=202)
+    def reprocess(document_id: str, options: Optional[ProcessingOptions] = None):
+        """Re-extract from the stored original (e.g. after installing OCR or with cloud checks).
+        Earlier result versions and the correction history are kept."""
+        prev = _doc(document_id)
+        opts = options or ProcessingOptions()
+        if opts.provider_ids is None:
+            opts.provider_ids = [p.provider_id for p in registry.all()
+                                 if not p.info.is_cloud and p.validate_configuration().configured]
+        try:
+            decision = check_upload_consent(registry, opts.provider_ids, opts.allow_cloud_upload)
+        except ConsentError as e:
+            raise HTTPException(400, {"code": e.code, "message": e.message})
+        if any(registry.get(pid).info.is_cloud for pid in opts.provider_ids) and not decision.allowed:
+            raise HTTPException(400, {"code": "consent_required", "message": "Cloud upload was not approved."})
+        data = storage.resolve_ref(prev.original_ref).read_bytes()
+        detected = validate_upload(data, settings)
+        storage.cleanup_temporary(document_id)
+        result = DocumentResult(
+            document_id=document_id, filename=prev.filename, media_type=prev.media_type, size_bytes=prev.size_bytes,
+            sha256=prev.sha256, original_ref=prev.original_ref, corrections=prev.corrections,
+            metadata={"reprocessed_from_version": True},
+        )
+        job = jobs.submit(new_id(), result, data, detected, opts)
+        return {"document_id": document_id, "job_id": job.job_id}
 
     @app.post("/documents/{document_id}/cleanup")
     def cleanup(document_id: str):
@@ -184,6 +240,21 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         if not removed:
             raise HTTPException(404, "document not found")
         return {"deleted": True}
+
+    @app.get("/documents")
+    def list_documents():
+        """Summaries of stored documents, newest first (no text content)."""
+        out = []
+        for doc_id in storage.list_documents():
+            try:
+                res = storage.load_result(doc_id)
+            except Exception:
+                res = None
+            if res is None:
+                continue
+            out.append({"document_id": doc_id, "filename": res.filename, "status": res.status.value,
+                        "page_count": res.page_count, "created_at": res.created_at.isoformat()})
+        return sorted(out, key=lambda d: d["created_at"], reverse=True)
 
     @app.delete("/documents")
     def purge(confirm: bool = False):

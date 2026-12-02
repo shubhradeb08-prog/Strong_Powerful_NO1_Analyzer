@@ -1,0 +1,402 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../exports/export_service.dart';
+import '../models/document_result.dart';
+import '../providers/app_state.dart';
+import '../services/api_client.dart';
+import '../utils/format.dart';
+import '../widgets/consent_dialog.dart';
+import '../widgets/page_viewer.dart';
+import '../widgets/region_panel.dart';
+import 'process_dialog.dart';
+
+class DocumentScreen extends StatefulWidget {
+  const DocumentScreen({super.key, required this.api, required this.documentId, required this.state});
+  final ApiClient api;
+  final String documentId;
+  final AppState state;
+
+  @override
+  State<DocumentScreen> createState() => _DocumentScreenState();
+}
+
+class _DocumentScreenState extends State<DocumentScreen> {
+  DocumentResult? _doc;
+  String? _error;
+  int _page = 0;
+  Region? _selected;
+  bool _boxes = true;
+  int _imageVersion = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = await widget.api.result(widget.documentId);
+      setState(() {
+        _doc = d;
+        _error = null;
+        _imageVersion++;
+        if (_page >= d.pages.length) _page = 0;
+        if (_selected != null) {
+          _selected = d.allRegions.where((r) => r.id == _selected!.id).firstOrNull;
+        }
+      });
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    }
+  }
+
+  void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+
+  Future<void> _save(Region r, String? text) async {
+    try {
+      await widget.api.correct(widget.documentId, r.id, text);
+      _snack('Saved.');
+      await _load();
+    } on ApiException catch (e) {
+      _snack(e.message);
+    }
+  }
+
+  Future<void> _export(ExportFormat f) async {
+    try {
+      final where = await exportDocument(widget.api, widget.documentId, _doc!.filename, f);
+      if (where != null) _snack('Saved ${f.label}.');
+    } on ApiException catch (e) {
+      _snack(e.message);
+    }
+  }
+
+  Future<void> _cloudCheck() async {
+    final cloud = widget.state.cloudReady.first;
+    final local = widget.state.localOcr;
+    if (!await confirmCloudUpload(context, cloud)) return;
+    try {
+      final job = await widget.api.reprocess(widget.documentId,
+          providerIds: [if (local != null) local.id, cloud.id], allowCloud: true);
+      if (!mounted) return;
+      await watchJobDialog(context, widget.api, widget.documentId, job, title: _doc!.filename);
+      await _load();
+    } on ApiException catch (e) {
+      _snack(e.message);
+    }
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete this document?'),
+        content: const Text('The original, page images and results are removed from the service.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await widget.api.delete(widget.documentId);
+    await widget.state.refresh();
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _doc;
+    if (d == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(child: _error != null ? Text(_error!) : const CircularProgressIndicator()),
+      );
+    }
+    final canCloud = widget.state.cloudReady.isNotEmpty && !d.isWord;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(d.filename, overflow: TextOverflow.ellipsis),
+        actions: [
+          if (canCloud)
+            TextButton.icon(onPressed: _cloudCheck, icon: const Icon(Icons.cloud_sync_outlined),
+                label: const Text('Cloud check')),
+          PopupMenuButton<ExportFormat>(
+            tooltip: 'Export',
+            icon: const Icon(Icons.download_outlined),
+            onSelected: _export,
+            itemBuilder: (_) => [
+              for (final f in exportFormats)
+                if (!(d.isWord && f.id == 'pdf')) PopupMenuItem(value: f, child: Text(f.label)),
+            ],
+          ),
+          IconButton(tooltip: 'Delete', onPressed: _delete, icon: const Icon(Icons.delete_outline)),
+        ],
+      ),
+      body: LayoutBuilder(builder: (context, c) {
+        final wide = c.maxWidth >= 900;
+        final side = _SidePanel(
+          doc: d,
+          selected: _selected,
+          onSelect: _select,
+          onSave: _save,
+        );
+        final viewer = _viewer(d);
+        if (wide) {
+          return Row(children: [
+            Expanded(child: viewer),
+            const VerticalDivider(width: 1),
+            SizedBox(width: 440, child: side),
+          ]);
+        }
+        return DefaultTabController(
+          length: 2,
+          child: Column(children: [
+            const TabBar(tabs: [Tab(text: 'Page'), Tab(text: 'Details')]),
+            Expanded(child: TabBarView(children: [viewer, side])),
+          ]),
+        );
+      }),
+    );
+  }
+
+  void _select(Region r) => setState(() {
+        _selected = r;
+        _page = r.pageIndex;
+      });
+
+  Widget _viewer(DocumentResult d) {
+    if (d.pages.isEmpty) return const Center(child: Text('No pages.'));
+    final page = d.pages[_page];
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Row(children: [
+          IconButton(onPressed: _page > 0 ? () => setState(() => _page--) : null, icon: const Icon(Icons.chevron_left)),
+          Text('Page ${_page + 1} of ${d.pages.length}'),
+          IconButton(
+              onPressed: _page < d.pages.length - 1 ? () => setState(() => _page++) : null,
+              icon: const Icon(Icons.chevron_right)),
+          const Spacer(),
+          const _Legend(),
+          const SizedBox(width: 12),
+          FilterChip(label: const Text('Boxes'), selected: _boxes, onSelected: (v) => setState(() => _boxes = v)),
+        ]),
+      ),
+      Expanded(
+        child: Container(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          padding: const EdgeInsets.all(12),
+          child: page.hasImage
+              ? PageViewer(
+                  imageUrl: '${widget.api.pageImageUrl(d.documentId, page.index)}?v=$_imageVersion',
+                  page: page,
+                  selectedId: _selected?.id,
+                  onSelect: _select,
+                  showBoxes: _boxes,
+                )
+              : _TextOnlyPage(page: page, onSelect: _select, selectedId: _selected?.id),
+        ),
+      ),
+    ]);
+  }
+}
+
+class _Legend extends StatelessWidget {
+  const _Legend();
+  @override
+  Widget build(BuildContext context) {
+    Widget dot(Color c, String t) => Padding(
+          padding: const EdgeInsets.only(right: 10),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 10, height: 10, color: c),
+            const SizedBox(width: 4),
+            Text(t, style: const TextStyle(fontSize: 12)),
+          ]),
+        );
+    return Wrap(children: [
+      dot(tierColor(Tier.high), 'High'),
+      dot(tierColor(Tier.medium), 'Medium'),
+      dot(tierColor(Tier.low), 'Low'),
+      dot(tierColor(Tier.unknown), 'Not read'),
+      dot(const Color(0xFF1565C0), 'Checked'),
+    ]);
+  }
+}
+
+class _TextOnlyPage extends StatelessWidget {
+  const _TextOnlyPage({required this.page, required this.onSelect, required this.selectedId});
+  final PageResult page;
+  final ValueChanged<Region> onSelect;
+  final String? selectedId;
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListView(padding: const EdgeInsets.all(24), children: [
+        for (final r in page.ordered)
+          InkWell(
+            onTap: () => onSelect(r),
+            child: Container(
+              color: r.id == selectedId ? Theme.of(context).colorScheme.primaryContainer : null,
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(r.text ?? '[not read]',
+                  style: r.blockKind == 'heading' ? Theme.of(context).textTheme.titleMedium : null),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+class _SidePanel extends StatelessWidget {
+  const _SidePanel({required this.doc, required this.selected, required this.onSelect, required this.onSave});
+  final DocumentResult doc;
+  final Region? selected;
+  final ValueChanged<Region> onSelect;
+  final Future<void> Function(Region, String?) onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final review = doc.allRegions.where((r) => r.needsReview && r.type != 'image').toList()
+      ..sort((a, b) => (a.reviewRank ?? 1 << 30).compareTo(b.reviewRank ?? 1 << 30));
+    final issues = [...doc.errors, ...doc.warnings, for (final p in doc.pages) ...p.issues];
+    return DefaultTabController(
+      length: 5,
+      child: Column(children: [
+        TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
+          const Tab(text: 'Selected'),
+          Tab(text: 'To check (${review.length})'),
+          const Tab(text: 'Text'),
+          Tab(text: 'Fields (${doc.fields.length})'),
+          Tab(text: 'Problems (${issues.length})'),
+        ]),
+        Expanded(
+          child: TabBarView(children: [
+            selected == null
+                ? const Center(child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('Tap a box on the page, or pick an item under "To check".', textAlign: TextAlign.center),
+                  ))
+                : RegionPanel(region: selected!, onSave: (t) => onSave(selected!, t)),
+            _RegionList(regions: review, onSelect: onSelect, empty: 'Nothing left to check.'),
+            _FullText(doc: doc, onSelect: onSelect),
+            _Fields(fields: doc.fields),
+            _Issues(issues: issues, doc: doc),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _RegionList extends StatelessWidget {
+  const _RegionList({required this.regions, required this.onSelect, required this.empty});
+  final List<Region> regions;
+  final ValueChanged<Region> onSelect;
+  final String empty;
+  @override
+  Widget build(BuildContext context) {
+    if (regions.isEmpty) return Center(child: Text(empty));
+    return ListView.separated(
+      itemCount: regions.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (_, i) {
+        final r = regions[i];
+        return ListTile(
+          dense: true,
+          leading: TierChip(r.tier, verified: r.humanVerified),
+          title: Text(r.text ?? '[not read]', maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: Text('Page ${r.pageIndex + 1} · ${uncertaintyLabel(r.uncertainty)}'),
+          onTap: () => onSelect(r),
+        );
+      },
+    );
+  }
+}
+
+class _FullText extends StatelessWidget {
+  const _FullText({required this.doc, required this.onSelect});
+  final DocumentResult doc;
+  final ValueChanged<Region> onSelect;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListView(padding: const EdgeInsets.all(12), children: [
+      for (final p in doc.pages) ...[
+        Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('Page ${p.index + 1}', style: theme.textTheme.labelLarge)),
+        for (final r in p.ordered)
+          if (r.type != 'image' && r.type != 'checkbox')
+            InkWell(
+              onTap: () => onSelect(r),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Text(
+                  r.text ?? '[not read]',
+                  style: TextStyle(
+                    backgroundColor: r.needsReview && r.text != null ? const Color(0x33F9A825) : null,
+                    color: r.text == null ? theme.colorScheme.outline : null,
+                    fontWeight: r.blockKind == 'heading' ? FontWeight.w600 : null,
+                  ),
+                ),
+              ),
+            ),
+      ],
+    ]);
+  }
+}
+
+class _Fields extends StatelessWidget {
+  const _Fields({required this.fields});
+  final List<ExtractedField> fields;
+  @override
+  Widget build(BuildContext context) {
+    if (fields.isEmpty) return const Center(child: Text('No form fields found.'));
+    return ListView.separated(
+      itemCount: fields.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (_, i) {
+        final f = fields[i];
+        return ListTile(
+          leading: Icon(
+            f.valid == false ? Icons.error_outline : (f.valid == true ? Icons.check_circle_outline : Icons.remove),
+            color: f.valid == false ? Theme.of(context).colorScheme.error : null,
+          ),
+          title: Text(f.label),
+          subtitle: Text([
+            f.value ?? '(no value)',
+            if (f.normalizedValue != null && f.normalizedValue != f.value) '→ ${f.normalizedValue}',
+            ...f.warnings,
+          ].join('\n')),
+          trailing: TierChip(f.tier),
+        );
+      },
+    );
+  }
+}
+
+class _Issues extends StatelessWidget {
+  const _Issues({required this.issues, required this.doc});
+  final List<Issue> issues;
+  final DocumentResult doc;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListView(padding: const EdgeInsets.all(12), children: [
+      Text('Status: ${doc.status}. Readers used: ${doc.providersUsed.isEmpty ? 'none' : doc.providersUsed.join(', ')}. '
+          'Sent to cloud: ${doc.uploadedToCloud ? 'yes' : 'no'}.'),
+      const SizedBox(height: 8),
+      if (issues.isEmpty) const Text('No problems found.'),
+      for (final i in issues)
+        ListTile(
+          dense: true,
+          leading: Icon(
+            i.severity == 'error' ? Icons.error_outline : (i.severity == 'warning' ? Icons.warning_amber : Icons.info_outline),
+            color: i.severity == 'error' ? theme.colorScheme.error : null,
+          ),
+          title: Text(i.message),
+          subtitle: Text(i.pageIndex != null ? 'Page ${i.pageIndex! + 1} · ${i.code}' : i.code),
+        ),
+    ]);
+  }
+}

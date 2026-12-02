@@ -119,6 +119,9 @@ class Storage:
         for kind in ("rendered", "variants"):
             shutil.rmtree(d / kind, ignore_errors=True)
 
+    def list_documents(self) -> list[str]:
+        return sorted(c.name for c in self.root.iterdir() if c.is_dir() and _ID_RE.match(c.name))
+
     def purge_all(self) -> int:
         n = 0
         for child in self.root.iterdir():

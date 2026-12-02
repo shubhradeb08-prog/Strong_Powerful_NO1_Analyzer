@@ -32,6 +32,7 @@ from .domain.models import (
     utcnow,
 )
 from .domain.reading_order import assign_reading_order
+from .forms.fields import detect_checkboxes, extract_fields, label_checkboxes
 from .pdf.reader import PdfError, has_meaningful_text, open_pdf, render_page, text_regions
 from .preprocessing.deskew import estimate_skew
 from .preprocessing.detect import detect_blocks, page_issues
@@ -173,7 +174,23 @@ class Pipeline:
                 rank_for_review(result.all_regions())
 
             with self._stage(result, "fields_tables", progress, cancel):
-                pass  # form fields and OCR tables need a provider (Stage 5)
+                if options.extract_fields:
+                    for page in result.pages:
+                        if cancel.is_set():
+                            raise Cancelled()
+                        try:
+                            boxes = []
+                            if page.index in page_images and not page.is_blank:
+                                boxes = detect_checkboxes(page_images[page.index], page.index)
+                                page.regions.extend(boxes)
+                            result.fields.extend(extract_fields(page))
+                            result.fields.extend(label_checkboxes(page, boxes))
+                            page.regions = assign_reading_order(page.regions)
+                        except Exception as e:
+                            page.issues.append(Issue(code="fields_failed", severity=Severity.WARNING,
+                                                     message="Form field extraction failed on this page.",
+                                                     page_index=page.index, details={"error": type(e).__name__}))
+                    rank_for_review(result.all_regions())
 
             failed_pages = [p for p in result.pages if p.status == JobStatus.FAILED] + recognition_failed
             for p in result.pages:
