@@ -87,10 +87,20 @@ def test_easyocr_skips_malformed_items():
 
 
 def test_easyocr_not_configured_without_models_or_download(monkeypatch, tmp_path):
+    import sys
+    import types
+    monkeypatch.setitem(sys.modules, "easyocr", types.ModuleType("easyocr"))  # installed, no models
     monkeypatch.setenv("EASYOCR_MODEL_DIR", str(tmp_path / "none"))
     monkeypatch.setenv("EASYOCR_ALLOW_DOWNLOAD", "0")
     st = EasyOcrProvider().validate_configuration()
     assert not st.configured and "EASYOCR_ALLOW_DOWNLOAD" in st.missing_settings
+
+
+def test_easyocr_not_configured_when_not_installed(monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "easyocr", None)  # import raises ImportError
+    st = EasyOcrProvider().validate_configuration()
+    assert not st.configured and "not installed" in st.message
 
 
 # ---- routing ---------------------------------------------------------------
