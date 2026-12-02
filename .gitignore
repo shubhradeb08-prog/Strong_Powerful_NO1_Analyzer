@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+# Runtime data (originals, variants, results)
+data/
+*.log
+# Flutter (Stage 6)
+.dart_tool/
+build/

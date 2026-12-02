@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+testpaths = ["ocr_service/tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning:starlette.*"]
