@@ -11,7 +11,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-SCHEMA_VERSION = "0.1.0"
+SCHEMA_VERSION = "0.2.0"
 
 UNREADABLE = "[UNREADABLE]"
 
@@ -230,6 +230,30 @@ class Page(BaseModel):
     status: JobStatus = JobStatus.QUEUED
 
 
+class FieldValueType(str, Enum):
+    TEXT = "text"
+    NUMBER = "number"
+    DATE = "date"
+    CHECKBOX = "checkbox"
+
+
+class ExtractedField(BaseModel):
+    """A label -> value pair found on a form. Never inferred without a source region."""
+
+    id: str
+    page_index: int
+    label: str
+    value: Optional[str] = None  # exactly as read; None when no value was found
+    value_type: FieldValueType = FieldValueType.TEXT
+    normalized_value: Optional[str] = None  # e.g. Bengali digits -> ASCII, ISO date
+    valid: Optional[bool] = None  # None = not validated
+    label_region_id: Optional[str] = None
+    value_region_id: Optional[str] = None
+    bbox: Optional[BBox] = None
+    tier: ConfidenceTier = ConfidenceTier.UNKNOWN
+    warnings: list[str] = Field(default_factory=list)
+
+
 class Correction(BaseModel):
     region_id: str
     previous_text: Optional[str]
@@ -263,6 +287,7 @@ class DocumentResult(BaseModel):
     errors: list[Issue] = Field(default_factory=list)
     timings: list[StageTiming] = Field(default_factory=list)
     corrections: list[Correction] = Field(default_factory=list)
+    fields: list[ExtractedField] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime = Field(default_factory=utcnow)
     completed_at: Optional[datetime] = None
@@ -275,6 +300,7 @@ class ProcessingOptions(BaseModel):
     render_dpi: int = Field(default=200, ge=72, le=600)
     generate_variants: bool = True
     detect_layout: bool = True
+    extract_fields: bool = True
     # Explicit opt-in. No document leaves the machine unless this is true
     # AND a provider is selected AND that provider is configured.
     allow_cloud_upload: bool = False
