@@ -1,0 +1,187 @@
+"""FastAPI service. Binds to localhost by default; see README for running."""
+from __future__ import annotations
+
+import json
+import logging
+from contextlib import asynccontextmanager
+from typing import Optional
+
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import PlainTextResponse, Response
+from pydantic import BaseModel, ValidationError as PydanticValidationError
+
+from ..config import Settings, load_settings
+from ..domain.models import (
+    Correction,
+    DocumentResult,
+    ProcessingOptions,
+    RegionSource,
+    UncertaintyKind,
+    ConfidenceTier,
+)
+from ..domain.confidence import rank_for_review
+from ..export.basic import to_csv, to_json, to_txt
+from ..jobs import JobManager
+from ..pipeline import Pipeline, sha256
+from ..providers.registry import ConsentError, ProviderRegistry, check_upload_consent
+from ..storage import Storage, StorageError, new_id, safe_display_name
+from ..validation import ValidationError, validate_upload
+
+log = logging.getLogger("analyzer")
+
+
+class CorrectionIn(BaseModel):
+    region_id: str
+    new_text: Optional[str]
+    note: Optional[str] = None
+
+
+def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderRegistry] = None) -> FastAPI:
+    settings = settings or load_settings()
+    storage = Storage(settings.data_dir)
+    registry = registry or ProviderRegistry()
+    pipeline = Pipeline(settings, storage, registry)
+    jobs = JobManager(pipeline)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        jobs.shutdown()
+
+    app = FastAPI(title="Document Analyzer / Extractor service", version="0.1.0", lifespan=lifespan)
+    app.state.settings = settings
+    app.state.storage = storage
+    app.state.jobs = jobs
+    app.state.registry = registry
+
+    def _doc(document_id: str) -> DocumentResult:
+        try:
+            res = storage.load_result(document_id)
+        except StorageError:
+            raise HTTPException(400, "invalid document id")
+        if res is None:
+            raise HTTPException(404, "result not ready or document not found")
+        return res
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok", "providers_configured": sum(1 for p in registry.describe() if p["configured"])}
+
+    @app.get("/providers")
+    def providers():
+        return {"providers": registry.describe(),
+                "note": "No cloud provider is configured until one is chosen and its keys are set on the server."}
+
+    @app.post("/documents", status_code=202)
+    async def upload(
+        file: UploadFile = File(...),
+        options: Optional[str] = Form(default=None),
+        idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    ):
+        existing = jobs.find_idempotent(idempotency_key)
+        if existing:
+            return {"document_id": existing.document_id, "job_id": existing.job_id, "idempotent_replay": True}
+        try:
+            opts = ProcessingOptions.model_validate(json.loads(options)) if options else ProcessingOptions()
+        except (json.JSONDecodeError, PydanticValidationError) as e:
+            raise HTTPException(422, f"invalid options: {type(e).__name__}")
+        data = await file.read(settings.max_file_bytes + 1)
+        try:
+            detected = validate_upload(data, settings)
+        except ValidationError as e:
+            raise HTTPException(415 if e.code == "unsupported_format" else 400, {"code": e.code, "message": e.message})
+        try:
+            check_upload_consent(registry, opts.provider_ids, opts.allow_cloud_upload)
+        except ConsentError as e:
+            raise HTTPException(400, {"code": e.code, "message": e.message})
+
+        doc_id = new_id()
+        ext = {"pdf": "pdf", "docx": "docx"}.get(detected.kind, detected.media_type.split("/")[-1])
+        original_ref = storage.write_new(doc_id, "original", f"original.{ext}", data)
+        result = DocumentResult(
+            document_id=doc_id, filename=safe_display_name(file.filename or "document"),
+            media_type=detected.media_type, size_bytes=len(data), sha256=sha256(data), original_ref=original_ref,
+        )
+        job = jobs.submit(new_id(), result, data, detected, opts, idempotency_key)
+        log.info("document registered id=%s type=%s bytes=%d", doc_id, detected.media_type, len(data))
+        return {"document_id": doc_id, "job_id": job.job_id, "idempotent_replay": False}
+
+    @app.get("/jobs/{job_id}")
+    def job_status(job_id: str):
+        j = jobs.get(job_id)
+        if not j:
+            raise HTTPException(404, "job not found")
+        return j
+
+    @app.post("/jobs/{job_id}/cancel")
+    def cancel(job_id: str):
+        if not jobs.get(job_id):
+            raise HTTPException(404, "job not found")
+        return {"cancel_requested": jobs.cancel(job_id)}
+
+    @app.get("/documents/{document_id}/result")
+    def get_result(document_id: str):
+        return _doc(document_id)
+
+    @app.get("/documents/{document_id}/review")
+    def review_queue(document_id: str, limit: int = 50):
+        res = _doc(document_id)
+        ranked = rank_for_review(res.all_regions())
+        return {"document_id": document_id, "regions": ranked[: max(1, min(limit, 500))]}
+
+    @app.post("/documents/{document_id}/corrections")
+    def correct(document_id: str, body: CorrectionIn):
+        res = _doc(document_id)
+        target = next((r for r in res.all_regions() if r.id == body.region_id), None)
+        if target is None:
+            raise HTTPException(404, "region not found")
+        res.corrections.append(Correction(region_id=target.id, previous_text=target.text,
+                                          new_text=body.new_text, note=body.note))
+        target.text = body.new_text
+        target.human_verified = True
+        target.uncertainty = UncertaintyKind.NONE
+        target.tier = ConfidenceTier.HIGH
+        target.warnings.append("Text set by human correction.")
+        storage.save_result(res)  # new version; earlier versions are kept
+        return {"ok": True, "corrections": len(res.corrections)}
+
+    @app.get("/documents/{document_id}/export/{fmt}")
+    def export(document_id: str, fmt: str):
+        res = _doc(document_id)
+        if fmt == "json":
+            return Response(to_json(res), media_type="application/json")
+        if fmt == "txt":
+            return PlainTextResponse(to_txt(res))
+        if fmt == "csv":
+            return Response(to_csv(res), media_type="text/csv")
+        raise HTTPException(400, "supported formats now: json, txt, csv (docx and searchable pdf come in Stage 6)")
+
+    @app.post("/documents/{document_id}/cleanup")
+    def cleanup(document_id: str):
+        try:
+            storage.cleanup_temporary(document_id)
+        except StorageError:
+            raise HTTPException(400, "invalid document id")
+        return {"ok": True, "removed": ["rendered", "variants"]}
+
+    @app.delete("/documents/{document_id}")
+    def delete(document_id: str):
+        try:
+            jobs.forget_document(document_id)
+            removed = storage.delete(document_id)
+        except StorageError:
+            raise HTTPException(400, "invalid document id")
+        if not removed:
+            raise HTTPException(404, "document not found")
+        return {"deleted": True}
+
+    @app.delete("/documents")
+    def purge(confirm: bool = False):
+        if not confirm:
+            raise HTTPException(400, "pass confirm=true to delete all stored documents")
+        return {"deleted": storage.purge_all()}
+
+    return app
+
+
+app = None  # created by `uvicorn ocr_service.api.app:create_app --factory`
