@@ -66,3 +66,21 @@ def test_review_ranking_puts_unreadable_and_handwriting_first():
     assert [r.review_rank for r in ranked] == [1, 2, 3, 4]
     # 'confident but unusual' stays distinct from 'visually unreadable'
     assert odd.uncertainty != unread.uncertainty
+
+
+def test_reading_order_scan_with_background_image_and_line_boxes():
+    """Regression: a full-page scan image region and line-level OCR boxes
+    (coordinates from a real EasyOCR run on a synthetic two-column page)."""
+    bg = BBox(x0=0, y0=0, x1=1, y1=1)
+    title = BBox(x0=0.077, y0=0.047, x1=0.607, y1=0.073)
+    left = [BBox(x0=0.064, y0=0.11 + 0.04 * i, x1=0.26, y1=0.127 + 0.04 * i) for i in range(18)]
+    right = [BBox(x0=0.561, y0=0.11 + 0.04 * i, x1=0.776, y1=0.13 + 0.04 * i) for i in range(18)]
+    boxes = right[::-1] + [bg] + left[5:] + [title] + left[:5]
+    order = [boxes[i] for i in order_boxes(boxes)]
+    assert order == [bg, title] + left + right
+
+
+def test_reading_order_single_column_lines():
+    lines = [BBox(x0=0.08, y0=0.1 + 0.05 * i, x1=0.7, y1=0.13 + 0.05 * i) for i in range(10)]
+    shuffled = lines[::2] + lines[1::2]
+    assert [shuffled[i] for i in order_boxes(shuffled)] == lines

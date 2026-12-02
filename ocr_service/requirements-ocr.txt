@@ -1,0 +1,5 @@
+# Local OCR engine (Stage 5). Install after requirements.txt.
+# On Windows/Linux without an NVIDIA GPU, install the small CPU build of PyTorch first:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+# Verified on Python 3.13 (2026-12-02): easyocr 1.7.2, torch 2.15.0, torchvision 0.29.2
+easyocr==1.7.2

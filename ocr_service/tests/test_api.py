@@ -20,7 +20,8 @@ from .conftest import docx_bytes, png_bytes, scanned_pdf, text_page, text_pdf, w
 
 @pytest.fixture
 def client(settings):
-    with TestClient(create_app(settings)) as c:
+    # Empty registry: these tests cover local analysis without OCR (see test_ocr.py).
+    with TestClient(create_app(settings, registry=ProviderRegistry())) as c:
         yield c
 
 
@@ -214,7 +215,7 @@ def test_no_upload_without_explicit_consent():
     assert e.value.code == "provider_not_configured"
 
 
-def test_default_app_has_no_providers_and_rejects_upload_to_unknown(client):
+def test_rejects_upload_to_unknown_provider(client):
     assert client.get("/providers").json()["providers"] == []
     r = upload(client, "a.pdf", text_pdf(1), options={"allow_cloud_upload": True, "provider_ids": ["azure"]})
     assert r.status_code == 400 and r.json()["detail"]["code"] == "unknown_provider"

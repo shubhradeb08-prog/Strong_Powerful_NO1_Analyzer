@@ -39,6 +39,7 @@ from .preprocessing.loader import ImageLoadError, LoadedImage, load_images
 from .preprocessing.quality import compute_quality
 from .preprocessing.variants import plan_variants, run_plan
 from .providers.registry import ProviderRegistry, check_upload_consent
+from .providers.routing import Cancelled, run_recognition
 from .storage import Storage
 from .validation import Detected
 
@@ -58,10 +59,6 @@ STAGES = [
 _PROGRESS = dict(STAGES)
 
 ProgressFn = Callable[[str, float, Optional[str]], None]
-
-
-class Cancelled(Exception):
-    pass
 
 
 def sha256(data: bytes) -> str:
@@ -154,21 +151,19 @@ class Pipeline:
                                                      message="Local layout detection failed on this page.",
                                                      page_index=idx, details={"error": type(e).__name__}))
 
+            recognition_failed: list[int] = []
             with self._stage(result, "recognition", progress, cancel):
-                decision = check_upload_consent(self.registry, options.provider_ids, options.allow_cloud_upload)
-                if decision.allowed:
-                    # Provider routing arrives with the first adapter (Stage 5).
-                    result.warnings.append(Issue(code="recognition_not_implemented", severity=Severity.WARNING,
-                                                 message="Cloud recognition is not implemented yet (Stage 5). Nothing was uploaded."))
-                else:
-                    needs_ocr = [p.index for p in result.pages if not p.has_text_layer and not p.is_blank
-                                 and detected.kind != "docx"]
-                    if needs_ocr:
-                        result.warnings.append(Issue(
-                            code="text_not_recognised", severity=Severity.INFO,
-                            message=f"{decision.reason} {len(needs_ocr)} page(s) have no text layer, "
-                                    "so their text has not been recognised.",
-                            details={"pages": needs_ocr}))
+                decision = check_upload_consent(self.registry, options.provider_ids or [], options.allow_cloud_upload)
+                needs_ocr = [p.index for p in result.pages if not p.has_text_layer and not p.is_blank
+                             and p.index in page_images]
+                if needs_ocr and (decision.local_providers or decision.allowed):
+                    recognition_failed = run_recognition(result, page_images, decision, cancel)
+                elif needs_ocr:
+                    result.warnings.append(Issue(
+                        code="text_not_recognised", severity=Severity.INFO,
+                        message=f"{decision.reason} {len(needs_ocr)} page(s) have no text layer, "
+                                "so their text has not been recognised.",
+                        details={"pages": needs_ocr}))
 
             with self._stage(result, "merge", progress, cancel):
                 for page in result.pages:
@@ -180,7 +175,7 @@ class Pipeline:
             with self._stage(result, "fields_tables", progress, cancel):
                 pass  # form fields and OCR tables need a provider (Stage 5)
 
-            failed_pages = [p for p in result.pages if p.status == JobStatus.FAILED]
+            failed_pages = [p for p in result.pages if p.status == JobStatus.FAILED] + recognition_failed
             for p in result.pages:
                 if p.status != JobStatus.FAILED:
                     p.status = JobStatus.COMPLETED
