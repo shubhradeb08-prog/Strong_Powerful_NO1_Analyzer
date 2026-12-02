@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -51,6 +52,11 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
 
     app = FastAPI(title="Document Analyzer / Extractor service", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
+    cors = [o.strip() for o in os.environ.get("ANALYZER_CORS_ORIGINS", "").split(",") if o.strip()]
+    if cors:  # only for browser-based development; the desktop app needs no CORS
+        from fastapi.middleware.cors import CORSMiddleware
+
+        app.add_middleware(CORSMiddleware, allow_origins=cors, allow_methods=["*"], allow_headers=["*"])
     app.state.storage = storage
     app.state.jobs = jobs
     app.state.registry = registry
@@ -234,6 +240,21 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         if not removed:
             raise HTTPException(404, "document not found")
         return {"deleted": True}
+
+    @app.get("/documents")
+    def list_documents():
+        """Summaries of stored documents, newest first (no text content)."""
+        out = []
+        for doc_id in storage.list_documents():
+            try:
+                res = storage.load_result(doc_id)
+            except Exception:
+                res = None
+            if res is None:
+                continue
+            out.append({"document_id": doc_id, "filename": res.filename, "status": res.status.value,
+                        "page_count": res.page_count, "created_at": res.created_at.isoformat()})
+        return sorted(out, key=lambda d: d["created_at"], reverse=True)
 
     @app.delete("/documents")
     def purge(confirm: bool = False):

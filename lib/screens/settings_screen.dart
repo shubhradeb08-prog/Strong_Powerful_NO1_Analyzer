@@ -1,0 +1,88 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../providers/app_state.dart';
+import '../services/api_client.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key, required this.state});
+  final AppState state;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final _url = TextEditingController(text: widget.state.api.baseUrl);
+
+  @override
+  void dispose() {
+    _url.dispose();
+    super.dispose();
+  }
+
+  Future<void> _deleteAll() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete all stored documents?'),
+        content: const Text('This removes every original, page image and result kept by the analysis service. '
+            'Files you exported are not touched. This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete all')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final n = await widget.state.api.deleteAll();
+      await widget.state.refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Deleted $n document(s).')));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.state;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Text('Analysis service address', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: TextField(controller: _url, decoration: const InputDecoration(border: OutlineInputBorder()))),
+          const SizedBox(width: 8),
+          FilledButton(
+            onPressed: () async {
+              await s.setServiceUrl(_url.text);
+              if (mounted) setState(() {});
+            },
+            child: const Text('Connect'),
+          ),
+        ]),
+        const Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Text('Normally http://127.0.0.1:8765 (the service on this computer).'),
+        ),
+        const Divider(height: 32),
+        Text('Text readers', style: Theme.of(context).textTheme.titleSmall),
+        for (final p in s.providers)
+          ListTile(
+            leading: Icon(p.isCloud ? Icons.cloud_outlined : Icons.computer),
+            title: Text(p.name),
+            subtitle: Text('${p.configured ? 'Ready' : 'Not set up'} · ${p.message}\n${p.retention}'),
+            isThreeLine: true,
+          ),
+        const Divider(height: 32),
+        ListTile(
+          leading: const Icon(Icons.delete_forever_outlined),
+          title: const Text('Delete all stored documents'),
+          subtitle: const Text('Removes originals, page images and results from the service storage.'),
+          onTap: _deleteAll,
+        ),
+      ]),
+    );
+  }
+}

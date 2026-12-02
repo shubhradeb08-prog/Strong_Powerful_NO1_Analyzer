@@ -1,0 +1,78 @@
+# Run Document Analyzer on Windows
+
+Two parts run on your PC:
+1. **The analysis service** (Python). It reads the documents. Nothing leaves your PC.
+2. **The app** (Flutter). It's the window you click in.
+
+Allow about 1 hour the first time, mostly downloads. You need about 8 GB of free disk space.
+
+---
+
+## Step 1: Get the code
+
+1. Open https://github.com/shubhradeb08-prog/Strong_Powerful_NO1_Analyzer
+2. Click the green **Code** button, then **Download ZIP**.
+3. Right-click the ZIP, choose **Extract All**, and extract to `C:\DocAnalyzer`.
+
+(If you know Git: `git clone` the repository into `C:\DocAnalyzer` instead.)
+
+## Step 2: Install Python (for the service)
+
+1. Go to https://www.python.org/downloads/ and download **Python 3.13** for Windows.
+2. Run it. **Tick "Add python.exe to PATH"** at the bottom, then click **Install Now**.
+
+## Step 3: Set up and start the service
+
+1. In `C:\DocAnalyzer`, double-click **`setup_windows.bat`**. It downloads about 1 GB and takes 10 to 20 minutes. Wait for "Setup finished".
+2. Double-click **`run_service.bat`**. Keep this black window open while you use the app.
+   The first start downloads the Bengali and English reading models once (a few hundred MB).
+3. Check it works: open http://127.0.0.1:8765/providers in your browser. You should see `"easyocr_local"` with `"configured": true`.
+
+## Step 4: Install Flutter (for the app)
+
+1. Install **Visual Studio 2022 Community**: https://visualstudio.microsoft.com/downloads/
+   In the installer, tick **"Desktop development with C++"** and install. Flutter needs this to build Windows apps.
+2. Install **Git for Windows**: https://git-scm.com/download/win (keep all defaults).
+3. Install Flutter. Use **one** of these:
+   - **Easiest:** install **VS Code** (https://code.visualstudio.com/), add the **Flutter** extension, then press `Ctrl+Shift+P` and run **"Flutter: New Project"**. VS Code offers to **download the Flutter SDK**. Choose `C:\src` as the folder and let it add Flutter to PATH.
+   - **Manual:** download the Flutter SDK zip for Windows from https://docs.flutter.dev/get-started/install/windows/desktop and extract it to `C:\src\flutter`. Then add `C:\src\flutter\bin` to your PATH: Start menu, type "environment variables", **Edit the system environment variables**, **Environment Variables...**, then under your user select **Path**, click **Edit**, then **New**, and paste `C:\src\flutter\bin`.
+4. Open a **new** Command Prompt and run:
+   ```
+   flutter doctor
+   ```
+   The lines for **Flutter** and **Visual Studio** should have a green tick. Android lines can stay red for now.
+
+## Step 5: Open the app
+
+Double-click **`run_app.bat`** in `C:\DocAnalyzer`. The first time, it builds the app, which takes a few minutes. After that it opens straight away.
+
+The app is also saved at `C:\DocAnalyzer\build\windows\x64\runner\Release\doc_analyzer.exe`. You can right-click it and choose **Send to, then Desktop (create shortcut)**.
+
+---
+
+## Using it
+
+- Click **Open document** and choose a PDF, Word file or photo.
+- Boxes on the page show how sure the reader is: **green** is high, **yellow** is medium, **red** is low, **grey** is not read, **blue** is checked by you.
+- **To check** lists what you should look at first. Click an item, type the correct text, and press **Save as checked**.
+- **Fields** shows form values (amounts, dates, checkboxes), with date and number checks.
+- **Export** (download icon): Word, searchable PDF, TXT, CSV or JSON.
+
+## Optional: Gemini second opinion (no card needed)
+
+1. Sign in at https://aistudio.google.com/apikey with a Google account and click **Create API key**.
+2. Open `C:\DocAnalyzer\.env` in Notepad and paste the key after `GEMINI_API_KEY=`. Save the file.
+3. Close and reopen `run_service.bat`.
+4. In the app, a **Cloud check** button appears on documents. It asks you before sending anything.
+   On the free tier Google may use what you send to improve its products, so **don't use it for confidential customer documents**.
+
+## Common problems
+
+| Problem | Fix |
+|---|---|
+| App says "Analysis service is not running" | Start `run_service.bat` and keep its window open, then press Refresh in the app. |
+| `setup_windows.bat` says Python was not found | Reinstall Python 3.13 and tick "Add python.exe to PATH". |
+| `flutter` is not recognized | Open a **new** Command Prompt after installing Flutter, or check the PATH step. |
+| `flutter build windows` asks for Visual Studio | Install Visual Studio 2022 with "Desktop development with C++". |
+| Reading is slow | Normal on a PC without a graphics card: about 5 to 10 seconds per page. |
+| Delete everything stored | App, then **Settings**, then **Delete all stored documents**. Files are kept in `%LOCALAPPDATA%\DocAnalyzer\data`. |

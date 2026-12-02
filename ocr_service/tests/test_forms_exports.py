@@ -163,3 +163,10 @@ def test_reprocess_keeps_history(ocr_client, settings):
     assert res2["corrections"][0]["new_text"] == "আমার সোনার বাংলা"
     assert len(list((settings.data_dir / doc / "results").glob("result_v*.json"))) == 3
     assert (settings.data_dir / doc / "original").exists()
+
+
+def test_checkboxes_on_text_heavy_form_ignore_letters():
+    """Regression: round letters (o, a, e, O) and their inner holes were taken for boxes."""
+    from .conftest import loan_form
+    boxes = detect_checkboxes(loan_form(), 0)
+    assert sorted(b.text for b in boxes) == ["[ ]", "[ ]", "[x]"]

@@ -178,6 +178,13 @@ def _has_four_straight_sides(bw: np.ndarray, x: int, y: int, w: int, h: int, min
         line = (s > 0).any(axis=0 if i < 2 else 1)  # per column (top/bottom) or per row (left/right)
         if line.mean() < min_cover:
             return False
+    # Square corners: round letters (o, O, a, e, 0) leave the corner pixels empty.
+    c = max(2, min(w, h) // 6)
+    corners = [bw[y:y + c, x:x + c], bw[y:y + c, x + w - c:x + w],
+               bw[y + h - c:y + h, x:x + c], bw[y + h - c:y + h, x + w - c:x + w]]
+    for k in corners:
+        if k.size == 0 or (k > 0).mean() < 0.35:
+            return False
     return True
 
 
@@ -191,7 +198,7 @@ def detect_checkboxes(img: np.ndarray, page_index: int, min_side_frac: float = 0
     h, w = gray.shape
     short = min(h, w)
     _, bw = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
-    contours, _ = cv2.findContours(bw, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    contours, _ = cv2.findContours(bw, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)  # outer shapes only: letter holes are not boxes
     boxes: list[tuple[int, int, int, int]] = []
     for c in contours:
         x, y, cw, ch = cv2.boundingRect(c)
