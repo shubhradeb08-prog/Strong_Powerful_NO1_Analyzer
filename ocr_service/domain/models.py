@@ -278,7 +278,8 @@ class ProcessingOptions(BaseModel):
     # Explicit opt-in. No document leaves the machine unless this is true
     # AND a provider is selected AND that provider is configured.
     allow_cloud_upload: bool = False
-    provider_ids: list[str] = Field(default_factory=list)
+    # None = use the local OCR engine when it is configured; [] = no recognition.
+    provider_ids: Optional[list[str]] = None
 
 
 class Job(BaseModel):

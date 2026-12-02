@@ -23,7 +23,7 @@ from ..domain.confidence import rank_for_review
 from ..export.basic import to_csv, to_json, to_txt
 from ..jobs import JobManager
 from ..pipeline import Pipeline, sha256
-from ..providers.registry import ConsentError, ProviderRegistry, check_upload_consent
+from ..providers.registry import ConsentError, ProviderRegistry, build_default_registry, check_upload_consent
 from ..storage import Storage, StorageError, new_id, safe_display_name
 from ..validation import ValidationError, validate_upload
 
@@ -39,7 +39,7 @@ class CorrectionIn(BaseModel):
 def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderRegistry] = None) -> FastAPI:
     settings = settings or load_settings()
     storage = Storage(settings.data_dir)
-    registry = registry or ProviderRegistry()
+    registry = registry if registry is not None else build_default_registry()
     pipeline = Pipeline(settings, storage, registry)
     jobs = JobManager(pipeline)
 
@@ -70,7 +70,8 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
     @app.get("/providers")
     def providers():
         return {"providers": registry.describe(),
-                "note": "No cloud provider is configured until one is chosen and its keys are set on the server."}
+                "note": "Local providers keep documents on this computer. Cloud providers receive data only "
+                        "when a request sets allow_cloud_upload=true and names them."}
 
     @app.post("/documents", status_code=202)
     async def upload(
@@ -90,10 +91,19 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
             detected = validate_upload(data, settings)
         except ValidationError as e:
             raise HTTPException(415 if e.code == "unsupported_format" else 400, {"code": e.code, "message": e.message})
+        if opts.provider_ids is None:  # default: local engines that are ready
+            opts.provider_ids = [p.provider_id for p in registry.all()
+                                 if not p.info.is_cloud and p.validate_configuration().configured]
         try:
-            check_upload_consent(registry, opts.provider_ids, opts.allow_cloud_upload)
+            decision = check_upload_consent(registry, opts.provider_ids, opts.allow_cloud_upload)
         except ConsentError as e:
             raise HTTPException(400, {"code": e.code, "message": e.message})
+        cloud_selected = [pid for pid in opts.provider_ids if registry.get(pid).info.is_cloud]
+        if cloud_selected and not decision.allowed:
+            raise HTTPException(400, {"code": "consent_required",
+                                      "message": "A cloud provider was selected but upload was not approved "
+                                                 "(set allow_cloud_upload to true after showing the user the "
+                                                 "provider, destination and data retention)."})
 
         doc_id = new_id()
         ext = {"pdf": "pdf", "docx": "docx"}.get(detected.kind, detected.media_type.split("/")[-1])

@@ -1,11 +1,12 @@
 """Provider registry and the cloud-upload consent gate.
 
-No provider is registered by default. Stage 5 adds the Azure adapter, which
-registers itself only when its environment variables are present.
+build_default_registry() registers EasyOCR (local) and Gemini (cloud). Each
+reports itself unconfigured until its models/key are present, and an
+unconfigured provider is never used.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .base import OcrProvider
 
@@ -48,22 +49,23 @@ class ProviderRegistry:
 
 @dataclass
 class UploadDecision:
-    allowed: bool
-    providers: list[OcrProvider]
+    allowed: bool  # True when at least one cloud provider may receive data
+    providers: list[OcrProvider]  # cloud providers approved for upload
     reason: str
+    local_providers: list[OcrProvider] = field(default_factory=list)
 
 
 def check_upload_consent(registry: ProviderRegistry, provider_ids: list[str], allow_cloud_upload: bool) -> UploadDecision:
-    """No document leaves the machine unless every condition holds:
+    """Resolve the selected providers.
+
+    Local providers (is_cloud=False) need no upload consent.
+    No document leaves the machine unless every condition holds:
     1. the user explicitly opted in for this document,
-    2. they selected the provider(s),
-    3. each selected provider is registered and configured.
+    2. they selected the cloud provider,
+    3. that provider is registered and configured.
     """
-    if not provider_ids:
-        return UploadDecision(False, [], "No provider selected; local processing only.")
-    if not allow_cloud_upload:
-        return UploadDecision(False, [], "Cloud upload not approved for this document; local processing only.")
-    chosen: list[OcrProvider] = []
+    local: list[OcrProvider] = []
+    cloud: list[OcrProvider] = []
     for pid in provider_ids:
         p = registry.get(pid)
         if p is None:
@@ -71,5 +73,22 @@ def check_upload_consent(registry: ProviderRegistry, provider_ids: list[str], al
         st = p.validate_configuration()
         if not st.configured:
             raise ConsentError("provider_not_configured", f"Provider '{pid}' is not configured: {st.message}")
-        chosen.append(p)
-    return UploadDecision(True, chosen, "User approved upload to the selected provider(s).")
+        (cloud if p.info.is_cloud else local).append(p)
+    if not provider_ids:
+        return UploadDecision(False, [], "No provider selected; local analysis only.")
+    if cloud and not allow_cloud_upload:
+        return UploadDecision(False, [], "Cloud upload not approved for this document; nothing was uploaded.", local)
+    if cloud:
+        return UploadDecision(True, cloud, "User approved upload to the selected cloud provider(s).", local)
+    return UploadDecision(False, [], "Local recognition only; nothing was uploaded.", local)
+
+
+def build_default_registry() -> ProviderRegistry:
+    """Register the providers that can work on this host. Nothing is downloaded here."""
+    from .easyocr_provider import EasyOcrProvider
+    from .gemini_provider import GeminiProvider
+
+    reg = ProviderRegistry()
+    reg.register(EasyOcrProvider())
+    reg.register(GeminiProvider())
+    return reg
