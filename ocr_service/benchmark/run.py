@@ -121,8 +121,8 @@ def main(argv: list[str] | None = None) -> dict:
             "machine": f"{platform.system()} {platform.machine()}, CPU only",
             "cost_per_page": {p: COST_PER_PAGE.get(p, "unknown") for p in providers}}
     (out / "results.json").write_text(json.dumps({"meta": meta, "summary": summary, "rows": rows},
-                                                 ensure_ascii=False, indent=2))
-    (out / "results.md").write_text(to_markdown(meta, rows, summary))
+                                                 ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "results.md").write_text(to_markdown(meta, rows, summary), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return summary
 

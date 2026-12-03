@@ -9,6 +9,7 @@ import '../widgets/consent_dialog.dart';
 import '../widgets/page_viewer.dart';
 import '../widgets/region_panel.dart';
 import 'process_dialog.dart';
+import 'settings_screen.dart' show copyProblemReport;
 
 class DocumentScreen extends StatefulWidget {
   const DocumentScreen({super.key, required this.api, required this.documentId, required this.state});
@@ -111,7 +112,41 @@ class _DocumentScreenState extends State<DocumentScreen> {
     if (d == null) {
       return Scaffold(
         appBar: AppBar(),
-        body: Center(child: _error != null ? Text(_error!) : const CircularProgressIndicator()),
+        body: Center(
+          child: _error == null
+              ? const CircularProgressIndicator()
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.report_problem_outlined, size: 48, color: Theme.of(context).colorScheme.error),
+                        const SizedBox(height: 12),
+                        Text('This document could not be opened', style: Theme.of(context).textTheme.titleLarge),
+                        const SizedBox(height: 8),
+                        Text(_error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 20),
+                        Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+                          FilledButton.icon(
+                            onPressed: () {
+                              setState(() => _error = null);
+                              _load();
+                            },
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Try again'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => copyProblemReport(context, widget.state),
+                            icon: const Icon(Icons.bug_report_outlined),
+                            label: const Text('Copy problem report'),
+                          ),
+                        ]),
+                      ]),
+                    ),
+                  ),
+                ),
+        ),
       );
     }
     final canCloud = widget.state.cloudReady.isNotEmpty && !d.isWord;

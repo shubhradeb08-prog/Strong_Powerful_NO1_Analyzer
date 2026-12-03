@@ -56,6 +56,19 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
 
     app = FastAPI(title="Document Analyzer / Extractor service", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
+
+    from fastapi import Request
+    from fastapi.responses import JSONResponse
+
+    @app.exception_handler(Exception)
+    async def unexpected(request: Request, exc: Exception):
+        # The traceback goes to the service log (no document text is logged by our code);
+        # the app gets a plain message instead of a bare "500".
+        log.exception("unexpected error on %s %s", request.method, request.url.path)
+        return JSONResponse(status_code=500, content={"detail": {
+            "code": "internal_error",
+            "message": f"The analysis service hit an unexpected problem ({type(exc).__name__}). "
+                       "Please send a problem report from Settings."}})
     cors = [o.strip() for o in os.environ.get("ANALYZER_CORS_ORIGINS", "").split(",") if o.strip()]
     if cors:  # only for browser-based development; the desktop app needs no CORS
         from fastapi.middleware.cors import CORSMiddleware

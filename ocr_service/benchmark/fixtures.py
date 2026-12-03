@@ -102,5 +102,5 @@ def build(out_dir: Path) -> list[Case]:
     (out_dir / "manifest.json").write_text(json.dumps(
         {"generator": "ocr_service.benchmark.fixtures", "font": Path(FONT).name,
          "privacy": "synthetic text only; no real documents",
-         "cases": [asdict(c) for c in cases]}, ensure_ascii=False, indent=2))
+         "cases": [asdict(c) for c in cases]}, ensure_ascii=False, indent=2), encoding="utf-8")
     return cases

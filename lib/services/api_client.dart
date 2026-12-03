@@ -40,7 +40,10 @@ class ApiClient {
     }
     final body = utf8.decode(r.bodyBytes);
     if (r.statusCode >= 400) {
-      String msg = 'Error ${r.statusCode}';
+      String msg = r.statusCode >= 500
+          ? 'The analysis service hit a problem (code ${r.statusCode}). Try again; if it repeats, '
+              'send a problem report from Settings.'
+          : 'The request was not accepted (code ${r.statusCode}).';
       try {
         final d = jsonDecode(body)['detail'];
         msg = d is Map ? (d['message'] ?? msg).toString() : d.toString();
