@@ -142,7 +142,9 @@ class _StatusCard extends StatelessWidget {
             Expanded(
               child: Text(
                 online == null
-                    ? 'Connecting to the analysis service...'
+                    ? (state.startingService
+                        ? 'Starting the analysis service (first start can take a minute)...'
+                        : 'Connecting to the analysis service...')
                     : online
                         ? 'Analysis service is running on this computer'
                         : 'Analysis service is not running at ${state.api.baseUrl}',
@@ -151,9 +153,11 @@ class _StatusCard extends StatelessWidget {
             ),
           ]),
           if (online == false)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 8),
-              child: Text('Start it with run_service.bat (see the setup guide), then press Refresh.'),
+              child: Text(state.launcher?.available == true
+                  ? 'It did not start. Press Refresh to try again. If it still fails, reinstall Document Analyzer.'
+                  : 'Start it with run_service.bat (see the setup guide), then press Refresh.'),
             ),
           if (online == true) ...[
             const SizedBox(height: 12),

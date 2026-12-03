@@ -77,8 +77,9 @@ class EasyOcrProvider(OcrProvider):
         if self._factory is None:
             try:
                 import easyocr  # noqa: F401
-            except Exception:
-                return ProviderStatus(False, message="EasyOCR is not installed (pip install -r ocr_service/requirements-ocr.txt).")
+            except Exception as e:
+                return ProviderStatus(False, message="EasyOCR is not installed (pip install -r ocr_service/requirements-ocr.txt). "
+                                                     f"Import failed: {type(e).__name__}: {str(e)[:200]}")
         if self._factory is None and not self._models_present() and not _allow_download():
             return ProviderStatus(False, message="EasyOCR models are not downloaded yet. Set EASYOCR_ALLOW_DOWNLOAD=1 once.",
                                   missing_settings=["EASYOCR_ALLOW_DOWNLOAD"])

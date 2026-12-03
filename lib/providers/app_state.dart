@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/document_result.dart';
 import '../services/api_client.dart';
+import '../services/service_launcher.dart';
 
 class DocSummary {
   final String documentId, filename, status;
@@ -20,10 +21,16 @@ class DocSummary {
 /// App-wide state: service connection, provider status, recent documents.
 /// UI side only; no provider SDK is ever called from the app.
 class AppState extends ChangeNotifier {
-  AppState(this.api);
+  AppState(this.api, {this.launcher});
 
   final ApiClient api;
+
+  /// Starts the bundled service in the installed app; null when running from source.
+  final ServiceLauncher? launcher;
   bool? serviceOnline;
+
+  /// True while the app is starting its bundled service (takes a few seconds).
+  bool startingService = false;
   List<ProviderInfo> providers = const [];
   List<DocSummary> documents = const [];
   String? error;
@@ -33,6 +40,14 @@ class AppState extends ChangeNotifier {
 
   Future<void> refresh() async {
     serviceOnline = await api.health();
+    final l = launcher;
+    if (serviceOnline != true && l != null && l.available) {
+      serviceOnline = null;
+      startingService = true;
+      notifyListeners();
+      serviceOnline = await l.start(api);
+      startingService = false;
+    }
     error = null;
     if (serviceOnline == true) {
       try {

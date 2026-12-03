@@ -1,5 +1,28 @@
 # Run Document Analyzer on Windows
 
+## Easy way: one installer
+
+1. Open https://github.com/shubhradeb08-prog/Strong_Powerful_NO1_Analyzer/releases/latest
+2. Under **Assets**, click **DocAnalyzer-Setup.exe** to download it (about 0.5 to 1 GB).
+3. Double-click it. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**
+   (the installer is not code-signed yet).
+4. Click **Next** and **Install**. No administrator password is needed.
+5. Open **Document Analyzer** from the desktop or the Start menu. The first start takes up to a minute
+   while the reading engine loads.
+
+Everything is inside: the app, the reading service and the Bengali and English reading models.
+You do not need Python or Flutter. Documents stay on your PC.
+
+- **Optional Gemini key:** open `%LOCALAPPDATA%\DocAnalyzer\settings.env` in Notepad, paste the key after
+  `GEMINI_API_KEY=`, save, and restart the app. (Read the Gemini notes further down first.)
+- **Problems:** the service log is `%LOCALAPPDATA%\DocAnalyzer\logs\service.log`.
+- **Uninstall:** Windows Settings, Apps, Document Analyzer, Uninstall. Your stored documents in
+  `%LOCALAPPDATA%\DocAnalyzer` are kept; delete them first from the app's Settings if you want them gone.
+
+---
+
+## Developer way: run from the source code
+
 Two parts run on your PC:
 1. **The analysis service** (Python). It reads the documents. Nothing leaves your PC.
 2. **The app** (Flutter). It's the window you click in.

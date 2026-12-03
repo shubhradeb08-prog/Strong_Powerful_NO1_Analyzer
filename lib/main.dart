@@ -1,15 +1,25 @@
+import 'dart:ui' show AppExitResponse;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'providers/app_state.dart';
 import 'screens/home_screen.dart';
 import 'services/api_client.dart';
+import 'services/service_launcher.dart';
 
 /// Address of the local analysis service. Override at build time with
 /// --dart-define=SERVICE_URL=http://host:port
 const serviceUrl = String.fromEnvironment('SERVICE_URL', defaultValue: 'http://127.0.0.1:8765');
 
 void main() {
-  runApp(AnalyzerApp(state: AppState(ApiClient(serviceUrl))));
+  WidgetsFlutterBinding.ensureInitialized();
+  final launcher = ServiceLauncher();
+  // Stop the bundled service when the window closes.
+  AppLifecycleListener(onExitRequested: () async {
+    launcher.stop();
+    return AppExitResponse.exit;
+  });
+  runApp(AnalyzerApp(state: AppState(ApiClient(serviceUrl), launcher: launcher)));
 }
 
 class AnalyzerApp extends StatelessWidget {

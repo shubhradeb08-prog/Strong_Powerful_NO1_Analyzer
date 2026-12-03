@@ -6,7 +6,9 @@ locates content regions, extracts text with coordinates and confidence, and
 ranks uncertain regions for human review. It never presents unrecognised or
 uncertain text as fact.
 
-**Windows users: start with [docs/WINDOWS_SETUP.md](docs/WINDOWS_SETUP.md)** (step-by-step, no programming needed).
+**Windows users: download `DocAnalyzer-Setup.exe` from the [latest release](../../releases/latest) and double-click it.** It installs the app, the reading service and the Bengali + English models in one go. Details and the developer setup: [docs/WINDOWS_SETUP.md](docs/WINDOWS_SETUP.md).
+
+The installer is built by `.github/workflows/windows-installer.yml` (PyInstaller for the service via `packaging/build_service.py`, Inno Setup via `installer/DocAnalyzer.iss`). The installed app starts the service itself and stops it on exit.
 
 ![Review screen](docs/screenshots/app_review.png)
 
