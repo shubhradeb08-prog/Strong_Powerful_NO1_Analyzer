@@ -82,6 +82,15 @@ class ApiClient {
   Future<List<Map<String, dynamic>>> listDocuments() async =>
       ((await _json(_http.get(_u('/documents')))) as List).cast<Map<String, dynamic>>();
 
+  /// Dashboard numbers: totals, review workload, quality and 14-day activity.
+  Future<Map<String, dynamic>> stats() async => (await _json(_http.get(_u('/stats')))) as Map<String, dynamic>;
+
+  /// Documents whose file name or recognised text contains all words of [query].
+  Future<List<SearchHit>> search(String query) async {
+    final j = await _json(_http.get(_u('/search', {'q': query})));
+    return ((j['results'] as List?) ?? const []).map((e) => SearchHit.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
   Future<Job> job(String jobId) async =>
       Job.fromJson(await _json(_http.get(_u('/jobs/$jobId'))) as Map<String, dynamic>);
 
@@ -155,4 +164,23 @@ class CloudSettings {
   CloudSettings(this.geminiKeySet, this.editable, this.settingsFile);
   factory CloudSettings.fromJson(Map<String, dynamic> j) => CloudSettings(
       j['gemini_key_set'] == true, j['settings_editable'] == true, j['settings_file'] as String?);
+}
+
+class SearchHit {
+  final String documentId, filename;
+  final int pageCount, matches;
+  final bool nameMatch;
+  final List<(int page, String text)> snippets;
+  SearchHit(this.documentId, this.filename, this.pageCount, this.matches, this.nameMatch, this.snippets);
+  factory SearchHit.fromJson(Map<String, dynamic> j) => SearchHit(
+        j['document_id'] as String,
+        j['filename'] as String,
+        (j['page_count'] as num?)?.toInt() ?? 0,
+        (j['matches'] as num?)?.toInt() ?? 0,
+        j['name_match'] == true,
+        [
+          for (final s in (j['snippets'] as List? ?? const []))
+            (((s as Map)['page_index'] as num?)?.toInt() ?? 0, s['text'].toString())
+        ],
+      );
 }

@@ -96,6 +96,13 @@ class Storage:
         os.replace(tmp, d / "latest.json")
         return self.ref(result.document_id, "results", name)
 
+    def latest_version(self, document_id: str) -> str | None:
+        """Name of the latest result file, or None if there is no result yet."""
+        pointer = self._doc_dir(document_id) / "results" / "latest.json"
+        if not pointer.exists():
+            return None
+        return json.loads(pointer.read_text(encoding="utf-8"))["latest"]
+
     def load_result(self, document_id: str) -> DocumentResult | None:
         d = self._doc_dir(document_id) / "results"
         pointer = d / "latest.json"

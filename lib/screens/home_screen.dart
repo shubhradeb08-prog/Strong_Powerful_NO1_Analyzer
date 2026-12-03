@@ -1,14 +1,24 @@
+import 'dart:io';
+
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../providers/app_state.dart';
 import '../services/api_client.dart';
+import '../theme/app_theme.dart';
+import 'batch_dialog.dart';
+import 'dashboard_page.dart';
 import 'document_screen.dart';
+import 'documents_page.dart';
 import 'process_dialog.dart';
+import 'review_page.dart';
 import 'settings_screen.dart';
 
-const _allowed = ['pdf', 'docx', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'bmp', 'heic', 'heif'];
+const allowedExtensions = ['pdf', 'docx', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'bmp', 'heic', 'heif'];
 
+/// The app window: side menu (Dashboard, Documents, To check, Settings), top bar
+/// with search, and drag-and-drop of files anywhere in the window.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.state});
   final AppState state;
@@ -19,6 +29,10 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   AppState get s => widget.state;
+  int _tab = 0;
+  bool _dragging = false;
+  String _query = '';
+  final _search = TextEditingController();
 
   @override
   void initState() {
@@ -30,167 +44,278 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     s.removeListener(_changed);
+    _search.dispose();
     super.dispose();
   }
 
   void _changed() => setState(() {});
 
-  Future<void> _open() async {
-    final f = await FilePicker.pickFile(
-      dialogTitle: 'Choose a document',
+  Future<void> _pick() async {
+    final files = await FilePicker.pickFiles(
+      dialogTitle: 'Choose documents (you can select several)',
       type: FileType.custom,
-      allowedExtensions: _allowed,
+      allowedExtensions: allowedExtensions,
     );
-    if (f == null || !mounted) return;
-    final bytes = await f.readAsBytes();
-    if (!mounted) return;
-    final docId = await runProcessing(context, s.api, f.name, bytes);
-    await s.refresh();
-    if (docId != null && mounted) _show(docId);
+    if (files.isEmpty || !mounted) return;
+    final pending = <PendingFile>[];
+    for (final f in files) {
+      pending.add((name: f.name, bytes: await f.readAsBytes()));
+    }
+    await _process(pending);
   }
 
-  void _show(String docId) => Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => DocumentScreen(api: s.api, documentId: docId, state: s),
-      ));
+  Future<void> _dropped(DropDoneDetails d) async {
+    setState(() => _dragging = false);
+    if (s.serviceOnline != true) return;
+    final pending = <PendingFile>[];
+    final skipped = <String>[];
+    for (final f in d.files) {
+      final ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '';
+      if (!allowedExtensions.contains(ext) || (f.path.isNotEmpty && FileSystemEntity.isDirectorySync(f.path))) {
+        skipped.add(f.name);
+        continue;
+      }
+      pending.add((name: f.name, bytes: await f.readAsBytes()));
+    }
+    if (skipped.isNotEmpty && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Skipped ${skipped.length} file(s) that are not PDF, Word or photos: ${skipped.take(3).join(', ')}')));
+    }
+    if (pending.isNotEmpty) await _process(pending);
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final online = s.serviceOnline;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Document Analyzer'),
+  Future<void> _process(List<PendingFile> files) async {
+    if (files.length == 1) {
+      final docId = await runProcessing(context, s.api, files.single.name, files.single.bytes);
+      await s.refresh();
+      if (docId != null && mounted) _openDoc(docId);
+      return;
+    }
+    final done = await runBatch(context, s.api, files);
+    await s.refresh();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${done.length} document(s) ready.')));
+    setState(() => _tab = 1);
+  }
+
+  Future<void> _openDoc(String docId) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => DocumentScreen(api: s.api, documentId: docId, state: s),
+    ));
+    await s.refresh();
+  }
+
+  Future<void> _delete(DocSummary d) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete this document?'),
+        content: Text('"${d.filename}", its page images and results are removed from this computer. '
+            'Files you exported are kept.'),
         actions: [
-          IconButton(tooltip: 'Refresh', onPressed: s.refresh, icon: const Icon(Icons.refresh)),
-          IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(state: s))),
-          ),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: online == true ? _open : null,
-        icon: const Icon(Icons.upload_file),
-        label: const Text('Open document'),
-      ),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), children: [
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _StatusCard(state: s),
-              const SizedBox(height: 16),
-              Text('Recent documents', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 8),
-              if (online == true && s.documents.isEmpty)
-                const Card(child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('No documents yet. Press "Open document" to analyse a PDF, Word file or photo.'),
-                )),
-              for (final d in s.documents)
-                Card(
-                  child: ListTile(
-                    leading: Icon(_icon(d.filename)),
-                    title: Text(d.filename),
-                    subtitle: Text('${d.pageCount} page(s) · ${d.status}'
-                        '${d.createdAt != null ? ' · ${_date(d.createdAt!)}' : ''}'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _show(d.documentId),
-                  ),
-                ),
-            ]),
-          ),
-        ),
-      ]),
     );
+    if (ok != true) return;
+    try {
+      await s.api.delete(d.documentId);
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+    await s.refresh();
   }
 
-  IconData _icon(String name) {
-    final n = name.toLowerCase();
-    if (n.endsWith('.pdf')) return Icons.picture_as_pdf_outlined;
-    if (n.endsWith('.docx')) return Icons.description_outlined;
-    return Icons.image_outlined;
-  }
-
-  String _date(DateTime d) {
-    final l = d.toLocal();
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
-  }
-}
-
-class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.state});
-  final AppState state;
+  void _goto(int tab) => setState(() => _tab = tab);
 
   @override
   Widget build(BuildContext context) {
-    final online = state.serviceOnline;
-    final theme = Theme.of(context);
-    final ocr = state.localOcr;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final t = Theme.of(context);
+    final width = MediaQuery.sizeOf(context).width;
+    final toCheck = s.stats.needsReview;
+    final page = switch (_tab) {
+      0 => DashboardPage(
+          state: s,
+          onAnalyse: _pick,
+          onOpenDoc: _openDoc,
+          onGoto: _goto,
+          onRetryService: s.refresh,
+          onProblemReport: () => copyProblemReport(context, s),
+        ),
+      1 => DocumentsPage(state: s, onOpenDoc: _openDoc, onDelete: _delete, initialQuery: _query),
+      2 => ReviewPage(state: s, onOpenDoc: _openDoc),
+      _ => SettingsScreen(state: s, embedded: true),
+    };
+    return DropTarget(
+      onDragEntered: (_) => setState(() => _dragging = true),
+      onDragExited: (_) => setState(() => _dragging = false),
+      onDragDone: _dropped,
+      child: Scaffold(
+        body: Stack(children: [
           Row(children: [
-            Icon(
-              online == true ? Icons.check_circle : (online == false ? Icons.error_outline : Icons.hourglass_empty),
-              color: online == true ? const Color(0xFF2E7D32) : theme.colorScheme.error,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                online == null
-                    ? (state.startingService
-                        ? 'Starting the analysis service (first start can take a minute)...'
-                        : 'Connecting to the analysis service...')
-                    : online
-                        ? 'Analysis service is running on this computer'
-                        : 'Analysis service is not running at ${state.api.baseUrl}',
-                style: theme.textTheme.titleSmall,
+            NavigationRail(
+              extended: width >= 1150,
+              minExtendedWidth: 220,
+              selectedIndex: _tab,
+              onDestinationSelected: _goto,
+              leading: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 16, 8, 24),
+                child: _Logo(extended: width >= 1150),
               ),
+              trailing: Expanded(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(padding: const EdgeInsets.only(bottom: 16), child: _ServiceDot(state: s)),
+                ),
+              ),
+              destinations: [
+                const NavigationRailDestination(
+                    icon: Icon(Icons.space_dashboard_outlined),
+                    selectedIcon: Icon(Icons.space_dashboard_rounded),
+                    label: Text('Dashboard')),
+                const NavigationRailDestination(
+                    icon: Icon(Icons.folder_open_outlined),
+                    selectedIcon: Icon(Icons.folder_rounded),
+                    label: Text('Documents')),
+                NavigationRailDestination(
+                    icon: Badge(isLabelVisible: toCheck > 0, label: Text('$toCheck'),
+                        child: const Icon(Icons.rate_review_outlined)),
+                    selectedIcon: const Icon(Icons.rate_review_rounded),
+                    label: const Text('To check')),
+                const NavigationRailDestination(
+                    icon: Icon(Icons.settings_outlined),
+                    selectedIcon: Icon(Icons.settings_rounded),
+                    label: Text('Settings')),
+              ],
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(
+              child: Column(children: [
+                _TopBar(
+                  controller: _search,
+                  online: s.serviceOnline == true,
+                  onSearch: (q) => setState(() {
+                    _query = q;
+                    _tab = 1;
+                  }),
+                  onRefresh: s.refresh,
+                  onAnalyse: _pick,
+                ),
+                Expanded(child: page),
+              ]),
             ),
           ]),
-          if (online == false)
-            Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text(state.launcher?.available == true
-                  ? 'It did not start. Press Refresh to try again. If it still fails, reinstall Document Analyzer.'
-                  : 'Start it with run_service.bat (see the setup guide), then press Refresh.'),
-            ),
-          if (online == false)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: OutlinedButton.icon(
-                onPressed: () => copyProblemReport(context, state),
-                icon: const Icon(Icons.bug_report_outlined),
-                label: const Text('Copy problem report'),
+          if (_dragging)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  margin: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: t.colorScheme.primary.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: Brand.gold, width: 3),
+                  ),
+                  child: Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.file_download_rounded, size: 64, color: Brand.gold),
+                      const SizedBox(height: 12),
+                      Text(s.serviceOnline == true ? 'Drop to analyse' : 'The analysis service is not running',
+                          style: t.textTheme.headlineSmall),
+                    ]),
+                  ),
+                ),
               ),
             ),
-          if (online == true) ...[
-            const SizedBox(height: 12),
-            Text(
-              ocr != null
-                  ? 'Text reader: ${ocr.name}. Documents stay on this computer.'
-                  : 'Text reader not installed: scans and photos will show text areas but not read them.',
-            ),
-            const SizedBox(height: 4),
-            Text(
-              state.cloudReady.isEmpty
-                  ? 'Cloud second opinion: off. To turn it on, add a free Gemini key in Settings (gear icon).'
-                  : 'Cloud second opinion available: ${state.cloudReady.map((p) => p.name).join(', ')}. '
-                      'You are asked before anything is sent.',
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
-          if (state.error != null)
-            Padding(padding: const EdgeInsets.only(top: 8),
-                child: Text(state.error!, style: TextStyle(color: theme.colorScheme.error))),
         ]),
       ),
     );
   }
 }
 
-String friendlyError(Object e) => e is ApiException ? e.message : 'Something went wrong: $e';
+class _Logo extends StatelessWidget {
+  const _Logo({required this.extended});
+  final bool extended;
+
+  @override
+  Widget build(BuildContext context) {
+    final mark = Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(gradient: Brand.heroGradient, borderRadius: BorderRadius.circular(12)),
+      child: const Icon(Icons.document_scanner_rounded, color: Brand.gold, size: 24),
+    );
+    if (!extended) return mark;
+    final t = Theme.of(context);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      mark,
+      const SizedBox(width: 10),
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Document', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.1)),
+        Text('Analyzer', style: t.textTheme.titleMedium?.copyWith(color: Brand.gold, fontWeight: FontWeight.w800,
+            height: 1.1)),
+      ]),
+    ]);
+  }
+}
+
+class _ServiceDot extends StatelessWidget {
+  const _ServiceDot({required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = state.serviceOnline;
+    final (c, msg) = switch (on) {
+      true => (Brand.green, 'Analysis service running'),
+      false => (Brand.red, 'Analysis service not running'),
+      null => (Brand.amber, 'Starting the analysis service'),
+    };
+    return Tooltip(
+      message: msg,
+      child: Container(width: 12, height: 12, decoration: BoxDecoration(color: c, shape: BoxShape.circle,
+          boxShadow: [BoxShadow(color: c.withValues(alpha: 0.5), blurRadius: 8)])),
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.controller, required this.online, required this.onSearch, required this.onRefresh,
+      required this.onAnalyse});
+  final TextEditingController controller;
+  final bool online;
+  final void Function(String) onSearch;
+  final VoidCallback onRefresh, onAnalyse;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+      child: Row(children: [
+        Expanded(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: TextField(
+              controller: controller,
+              onSubmitted: onSearch,
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search_rounded),
+                hintText: 'Search all documents...',
+                isDense: true,
+              ),
+            ),
+          ),
+        ),
+        const Spacer(),
+        IconButton(tooltip: 'Refresh', onPressed: onRefresh, icon: const Icon(Icons.refresh_rounded)),
+        const SizedBox(width: 8),
+        FilledButton.icon(
+          onPressed: online ? onAnalyse : null,
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Open document'),
+        ),
+      ]),
+    );
+  }
+}

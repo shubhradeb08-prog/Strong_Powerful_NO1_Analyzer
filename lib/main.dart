@@ -6,6 +6,7 @@ import 'providers/app_state.dart';
 import 'screens/home_screen.dart';
 import 'services/api_client.dart';
 import 'services/service_launcher.dart';
+import 'theme/app_theme.dart';
 
 /// Address of the local analysis service. Override at build time with
 /// --dart-define=SERVICE_URL=http://host:port
@@ -28,12 +29,11 @@ class AnalyzerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF0B5C6B);
     return MaterialApp(
       title: 'Document Analyzer',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: seed, useMaterial3: true),
-      darkTheme: ThemeData(colorSchemeSeed: seed, brightness: Brightness.dark, useMaterial3: true),
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
       home: HomeScreen(state: state),
     );
   }

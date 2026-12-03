@@ -8,8 +8,11 @@ import '../services/problem_report.dart';
 import '../widgets/gemini_key_card.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.state});
+  const SettingsScreen({super.key, required this.state, this.embedded = false});
   final AppState state;
+
+  /// True when shown as a tab of the main window (no back arrow).
+  final bool embedded;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -51,7 +54,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final s = widget.state;
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: const Text('Settings'), automaticallyImplyLeading: !widget.embedded),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Text('Analysis service address', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 8),

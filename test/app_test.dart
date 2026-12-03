@@ -7,6 +7,7 @@ import 'package:doc_analyzer/services/api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart' show Size;
 
 final sampleResult = {
   'schema_version': '0.2.0',
@@ -63,6 +64,22 @@ void main() {
     expect(d.pages.single.ordered.first.id, 'p0-o0000');
   });
 
+  test('parses dashboard stats and document summaries', () {
+    final st = LibraryStats.fromJson({
+      'documents': 3, 'pages': 8, 'needs_review': 5, 'documents_to_review': 2, 'avg_confidence': 0.8,
+      'tiers': {'high': 4, 'low': 1}, 'by_kind': {'pdf': 2, 'image': 1},
+      'timeline': [{'date': '2026-12-02', 'documents': 1}, {'date': '2026-12-03', 'documents': 2}],
+    });
+    expect(st.timeline.last.$2, 2);
+    expect(st.tiers['high'], 4);
+    final d = DocSummary.fromJson({
+      'document_id': 'a' * 32, 'filename': 'ঋণ.JPG', 'status': 'completed', 'media_type': '',
+      'needs_review': 2, 'tiers': {'low': 2},
+    });
+    expect(d.kind, 'image');
+    expect(d.needsReview, 2);
+  });
+
   test('api client reports a friendly error when the service is down', () async {
     final api = ApiClient('http://127.0.0.1:1', client: MockClient((_) async => throw http.ClientException('refused')));
     expect(await api.health(), isFalse);
@@ -95,9 +112,12 @@ void main() {
       }
       return http.Response('not found', 404);
     });
+    tester.view.physicalSize = const Size(1440, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(AnalyzerApp(state: AppState(ApiClient('http://svc', client: mock))));
     await tester.pumpAndSettle();
-    expect(find.text('Analysis service is running on this computer'), findsOneWidget);
+    expect(find.textContaining('documents stay on this computer'), findsOneWidget);
     expect(find.textContaining('EasyOCR'), findsOneWidget);
     expect(find.text('loan.pdf'), findsOneWidget);
     expect(find.text('Open document'), findsOneWidget);

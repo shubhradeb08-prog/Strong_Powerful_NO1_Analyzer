@@ -336,20 +336,63 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
             raise HTTPException(404, "document not found")
         return {"deleted": True}
 
-    @app.get("/documents")
-    def list_documents():
-        """Summaries of stored documents, newest first (no text content)."""
+    _summary_cache: dict[str, tuple[str, dict]] = {}
+
+    def _summaries() -> list[dict]:
+        """Summaries of stored documents, newest first (no text content). Cached per result version."""
+        from ..library import summarize
+
         out = []
         for doc_id in storage.list_documents():
             try:
+                version = storage.latest_version(doc_id)
+                if version is None:
+                    continue
+                cached = _summary_cache.get(doc_id)
+                if cached and cached[0] == version:
+                    out.append(cached[1])
+                    continue
                 res = storage.load_result(doc_id)
             except Exception:
-                res = None
+                log.warning("could not read stored result id=%s", doc_id)
+                continue
             if res is None:
                 continue
-            out.append({"document_id": doc_id, "filename": res.filename, "status": res.status.value,
-                        "page_count": res.page_count, "created_at": res.created_at.isoformat()})
+            summ = summarize(res)
+            _summary_cache[doc_id] = (version, summ)
+            out.append(summ)
         return sorted(out, key=lambda d: d["created_at"], reverse=True)
+
+    @app.get("/documents")
+    def list_documents():
+        return _summaries()
+
+    @app.get("/stats")
+    def library_stats():
+        """Dashboard numbers: totals, review workload, quality and 14-day activity."""
+        from ..library import stats
+
+        return stats(_summaries())
+
+    @app.get("/search")
+    def search_documents(q: str, limit: int = 50):
+        """Find documents by file name or by words in their recognised text."""
+        from ..library import search
+
+        q = q.strip()[:200]
+        if not q:
+            return {"query": q, "results": []}
+
+        def results():
+            for doc_id in storage.list_documents():
+                try:
+                    r = storage.load_result(doc_id)
+                except Exception:
+                    continue
+                if r is not None:
+                    yield r
+
+        return {"query": q, "results": search(results(), q, limit=max(1, min(limit, 200)))}
 
     @app.delete("/documents")
     def purge(confirm: bool = False):
