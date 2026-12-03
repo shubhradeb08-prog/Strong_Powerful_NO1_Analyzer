@@ -38,6 +38,7 @@ from .preprocessing.deskew import estimate_skew
 from .preprocessing.detect import detect_blocks, page_issues
 from .preprocessing.loader import ImageLoadError, LoadedImage, load_images
 from .preprocessing.quality import compute_quality
+from .preprocessing.auto_enhance import Adjustments, apply_adjustments
 from .preprocessing.variants import plan_variants, run_plan
 from .providers.registry import ProviderRegistry, check_upload_consent
 from .providers.routing import Cancelled, run_recognition
@@ -158,7 +159,21 @@ class Pipeline:
                 needs_ocr = [p.index for p in result.pages if not p.has_text_layer and not p.is_blank
                              and p.index in page_images]
                 if needs_ocr and (decision.local_providers or decision.allowed):
-                    recognition_failed = run_recognition(result, page_images, decision, cancel)
+                    if options.adjustments:
+                        adj = Adjustments.from_dict(options.adjustments)
+                        if not adj.is_neutral():
+                            for idx in needs_ocr:
+                                page_images[idx] = apply_adjustments(page_images[idx], adj)
+                                result.pages[idx].enhancement.append("Your adjustments: " + ", ".join(adj.describe()))
+
+                    def save_enhanced(idx: int, name: str, img: np.ndarray) -> Optional[str]:
+                        try:
+                            return self._save_png(doc_id, "variants", f"page_{idx:04d}_{name}.png", img)
+                        except Exception:
+                            return None
+
+                    recognition_failed = run_recognition(result, page_images, decision, cancel,
+                                                         auto_enhance=options.auto_enhance, save_image=save_enhanced)
                 elif needs_ocr:
                     result.warnings.append(Issue(
                         code="text_not_recognised", severity=Severity.INFO,

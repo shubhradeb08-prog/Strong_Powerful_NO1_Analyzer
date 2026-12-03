@@ -121,7 +121,8 @@ class EasyOcrProvider(OcrProvider):
         reader = self._get_reader()
         h, w = image.shape[:2]
         try:
-            raw = reader.readtext(image, detail=1, paragraph=False)
+            # Lower detection thresholds find faint or thin strokes (measured on the benchmark set).
+            raw = reader.readtext(image, detail=1, paragraph=False, low_text=0.3, text_threshold=0.6)
         except MemoryError as e:
             raise ProviderError("resource_exhausted", "Ran out of memory during OCR.") from e
         except Exception as e:

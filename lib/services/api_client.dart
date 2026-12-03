@@ -27,7 +27,26 @@ class ApiClient {
       Uri.parse(baseUrl.endsWith('/') ? '${baseUrl.substring(0, baseUrl.length - 1)}$path' : '$baseUrl$path')
           .replace(queryParameters: q);
 
-  String pageImageUrl(String docId, int page) => _u('/documents/$docId/pages/$page/image').toString();
+  /// The page image; [enhanced] gives the cleaned-up copy the text was read from.
+  String pageImageUrl(String docId, int page, {bool enhanced = false}) =>
+      _u('/documents/$docId/pages/$page/image', enhanced ? {'variant': 'enhanced'} : null).toString();
+
+  /// The page with Adjust-panel settings applied, as PNG bytes. Nothing is saved by the service.
+  Future<Uint8List> previewPage(String docId, int page, Map<String, dynamic> adjustments, {int maxSide = 1400}) async {
+    final http.Response r;
+    try {
+      r = await _http
+          .post(_u('/documents/$docId/pages/$page/preview', {'max_side': '$maxSide'}),
+              headers: {'Content-Type': 'application/json'}, body: jsonEncode(adjustments))
+          .timeout(const Duration(seconds: 60));
+    } on TimeoutException {
+      throw ApiException('The preview took too long.');
+    } on Exception {
+      throw ApiException('Cannot reach the analysis service at $baseUrl. Is it running?');
+    }
+    if (r.statusCode >= 400) throw ApiException('Preview failed (code ${r.statusCode}).', status: r.statusCode);
+    return r.bodyBytes;
+  }
 
   Future<dynamic> _json(Future<http.Response> f) async {
     final http.Response r;
@@ -114,9 +133,11 @@ class ApiClient {
         body: jsonEncode({'region_id': regionId, 'new_text': newText, 'note': note}),
       ));
 
-  Future<String> reprocess(String docId, {List<String>? providerIds, bool allowCloud = false}) async {
+  Future<String> reprocess(String docId,
+      {List<String>? providerIds, bool allowCloud = false, Map<String, dynamic>? adjustments}) async {
     final opts = <String, dynamic>{'allow_cloud_upload': allowCloud};
     if (providerIds != null) opts['provider_ids'] = providerIds;
+    if (adjustments != null) opts['adjustments'] = adjustments;
     final j = await _json(_http.post(_u('/documents/$docId/reprocess'),
         headers: {'Content-Type': 'application/json'}, body: jsonEncode(opts)));
     return j['job_id'] as String;

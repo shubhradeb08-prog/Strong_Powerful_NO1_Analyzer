@@ -278,7 +278,30 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         raise HTTPException(400, "supported formats: json, txt, csv, docx, pdf")
 
     @app.get("/documents/{document_id}/pages/{page_index}/image")
-    def page_image(document_id: str, page_index: int):
+    def page_image(document_id: str, page_index: int, variant: str = "original"):
+        """The page as rendered, or with variant=enhanced the cleaned-up copy the text was read from."""
+        res = _doc(document_id)
+        page = next((p for p in res.pages if p.index == page_index), None)
+        ref = page.enhanced_ref if page is not None and variant == "enhanced" else (page.rendered_ref if page else None)
+        if page is None or not ref:
+            raise HTTPException(404, "page image not available")
+        try:
+            path = storage.resolve_ref(ref)
+        except StorageError:
+            raise HTTPException(400, "bad reference")
+        if not path.exists():
+            raise HTTPException(410, "page image was cleaned up; reprocess the document to recreate it")
+        return FileResponse(path, media_type="image/png")
+
+    @app.post("/documents/{document_id}/pages/{page_index}/preview")
+    def preview_adjustments(document_id: str, page_index: int, adjustments: Optional[dict] = None,
+                            max_side: int = 1400):
+        """The page with the given Adjust-panel settings applied, as a PNG (nothing is saved)."""
+        import cv2
+        import numpy as np
+
+        from ..preprocessing.auto_enhance import Adjustments, apply_adjustments
+
         res = _doc(document_id)
         page = next((p for p in res.pages if p.index == page_index), None)
         if page is None or not page.rendered_ref:
@@ -289,7 +312,19 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
             raise HTTPException(400, "bad reference")
         if not path.exists():
             raise HTTPException(410, "page image was cleaned up; reprocess the document to recreate it")
-        return FileResponse(path, media_type="image/png")
+        img = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise HTTPException(500, "could not read the page image")
+        side = max(300, min(int(max_side), 2400))
+        f = min(1.0, side / max(img.shape[:2]))
+        if f < 1.0:
+            img = cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+        adj = Adjustments.from_dict(adjustments)
+        if adj.upscale > 1:
+            adj.upscale = 1.0  # a preview never needs more pixels
+        out = apply_adjustments(img, adj)
+        ok, buf = cv2.imencode(".png", out)
+        return Response(buf.tobytes(), media_type="image/png")
 
     @app.post("/documents/{document_id}/reprocess", status_code=202)
     def reprocess(document_id: str, options: Optional[ProcessingOptions] = None):

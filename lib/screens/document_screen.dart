@@ -5,6 +5,7 @@ import '../models/document_result.dart';
 import '../providers/app_state.dart';
 import '../services/api_client.dart';
 import '../utils/format.dart';
+import '../widgets/adjust_panel.dart';
 import '../widgets/consent_dialog.dart';
 import '../widgets/page_viewer.dart';
 import '../widgets/region_panel.dart';
@@ -27,6 +28,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
   int _page = 0;
   Region? _selected;
   bool _boxes = true;
+  bool _cleaned = false;
   int _imageVersion = 0;
 
   @override
@@ -83,6 +85,20 @@ class _DocumentScreenState extends State<DocumentScreen> {
       if (!mounted) return;
       await watchJobDialog(context, widget.api, widget.documentId, job, title: _doc!.filename);
       await _load();
+    } on ApiException catch (e) {
+      _snack(e.message);
+    }
+  }
+
+  Future<void> _adjust() async {
+    final adj = await showAdjustPanel(context, widget.api, widget.documentId, _page);
+    if (adj == null || !mounted) return;
+    try {
+      final job = await widget.api.reprocess(widget.documentId, adjustments: adj);
+      if (!mounted) return;
+      await watchJobDialog(context, widget.api, widget.documentId, job, title: _doc!.filename);
+      await _load();
+      _snack('Read again with your adjustments. The earlier result is kept in the history.');
     } on ApiException catch (e) {
       _snack(e.message);
     }
@@ -154,6 +170,12 @@ class _DocumentScreenState extends State<DocumentScreen> {
       appBar: AppBar(
         title: Text(d.filename, overflow: TextOverflow.ellipsis),
         actions: [
+          if (d.pages.any((p) => p.hasImage))
+            TextButton.icon(
+                key: const Key('adjustButton'),
+                onPressed: _adjust,
+                icon: const Icon(Icons.tune),
+                label: const Text('Adjust image')),
           if (canCloud)
             TextButton.icon(onPressed: _cloudCheck, icon: const Icon(Icons.cloud_sync_outlined),
                 label: const Text('Cloud check')),
@@ -214,6 +236,18 @@ class _DocumentScreenState extends State<DocumentScreen> {
               onPressed: _page < d.pages.length - 1 ? () => setState(() => _page++) : null,
               icon: const Icon(Icons.chevron_right)),
           const Spacer(),
+          if (page.hasEnhanced) ...[
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('Original')),
+                ButtonSegment(value: true, label: Text('Cleaned')),
+              ],
+              selected: {_cleaned},
+              onSelectionChanged: (s) => setState(() => _cleaned = s.first),
+            ),
+            const SizedBox(width: 12),
+          ],
           const _Legend(),
           const SizedBox(width: 12),
           FilterChip(label: const Text('Boxes'), selected: _boxes, onSelected: (v) => setState(() => _boxes = v)),
@@ -225,7 +259,8 @@ class _DocumentScreenState extends State<DocumentScreen> {
           padding: const EdgeInsets.all(12),
           child: page.hasImage
               ? PageViewer(
-                  imageUrl: '${widget.api.pageImageUrl(d.documentId, page.index)}?v=$_imageVersion',
+                  imageUrl: '${widget.api.pageImageUrl(d.documentId, page.index, enhanced: _cleaned && page.hasEnhanced)}'
+                      '${_cleaned && page.hasEnhanced ? '&' : '?'}v=$_imageVersion',
                   page: page,
                   selectedId: _selected?.id,
                   onSelect: _select,
@@ -420,6 +455,13 @@ class _Issues extends StatelessWidget {
     return ListView(padding: const EdgeInsets.all(12), children: [
       Text('Status: ${doc.status}. Readers used: ${doc.providersUsed.isEmpty ? 'none' : doc.providersUsed.join(', ')}. '
           'Sent to cloud: ${doc.uploadedToCloud ? 'yes' : 'no'}.'),
+      for (final p in doc.pages)
+        if (p.enhancement.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Page ${p.index + 1} image cleaning: ${p.enhancement.join(', ')}.',
+                style: theme.textTheme.bodySmall),
+          ),
       const SizedBox(height: 8),
       if (issues.isEmpty) const Text('No problems found.'),
       for (final i in issues)

@@ -80,6 +80,64 @@ def degrade(img: np.ndarray, kind: str) -> tuple[np.ndarray, dict]:
 
 DEGRADATIONS = ["clean", "blur", "noise", "skew", "low_res", "shadow", "jpeg"]
 
+# A made-up bilingual ID card (no real person). Wide word gaps like real cards,
+# which split one value into several OCR boxes.
+ID_CARD_LINES = [
+    "গণপ্রজাতন্ত্রী বাংলাদেশ সরকার",
+    "Government of the People's Republic of Bangladesh",
+    "National ID Card / জাতীয় পরিচয় পত্র",
+    "নাম: করিম হাসান",
+    "Name: KARIM HASAN",
+    "পিতা: মোঃ আব্দুল মালেক",
+    "মাতা: রহিমা     বেগম",
+    "Date of Birth: 05 Mar 1990",
+    "ID NO: 1234567890",
+]
+ID_CARD_FIELDS = {
+    "নাম": "করিম হাসান", "Name": "KARIM HASAN", "পিতা": "মোঃ আব্দুল মালেক", "মাতা": "রহিমা বেগম",
+    "Date of Birth": "05 Mar 1990", "ID NO": "1234567890",
+}
+
+
+def render_id_card(w: int = 1600, h: int = 1000) -> np.ndarray:
+    """Card layout: title block centred, photo box on the left, label: value rows."""
+    img = Image.new("RGB", (w, h), "white")
+    d = ImageDraw.Draw(img)
+    d.rectangle([40, 40, w - 40, h - 40], outline="black", width=4)
+    d.line([40, 250, w - 40, 250], fill="black", width=3)
+    d.ellipse([70, 70, 230, 230], outline="black", width=4)  # seal
+    d.rectangle([90, 300, 400, 680], outline="black", width=3)  # photo frame
+    title = ImageFont.truetype(FONT, 52)
+    sub = ImageFont.truetype(FONT, 40)
+    body = ImageFont.truetype(FONT, 46)
+    d.text((w // 2 + 60, 100), ID_CARD_LINES[0], font=title, fill="black", anchor="mm")
+    d.text((w // 2 + 60, 160), ID_CARD_LINES[1], font=sub, fill="black", anchor="mm")
+    d.text((w // 2 + 60, 215), ID_CARD_LINES[2], font=sub, fill="black", anchor="mm")
+    y = 300
+    for line in ID_CARD_LINES[3:]:
+        d.text((460, y), line, font=body, fill="black")
+        y += 95
+    return np.asarray(img)[:, :, ::-1].copy()
+
+
+def degrade_photocopy(img: np.ndarray) -> tuple[np.ndarray, dict]:
+    """Phone photo of a worn photocopy: grey paper, uneven light, low contrast, blur, noise, JPEG, low resolution."""
+    rng = np.random.default_rng(11)
+    params = {"contrast_range": [70, 185], "light_gradient_min": 0.75, "gaussian_sigma": 1.8,
+              "noise_std": 9, "scale": 0.45, "jpeg_quality": 35}
+    f = img.astype(np.float32) / 255.0
+    f = 70 + f * (185 - 70)  # washed-out blacks, grey paper
+    h, w = f.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    light = 0.75 + 0.25 * (1 - ((xx / w - 0.7) ** 2 + (yy / h - 0.3) ** 2))
+    f = f * light[:, :, None]
+    f = cv2.GaussianBlur(f, (0, 0), params["gaussian_sigma"])
+    f = f + rng.normal(0, params["noise_std"], f.shape)
+    out = np.clip(f, 0, 255).astype(np.uint8)
+    out = cv2.resize(out, None, fx=params["scale"], fy=params["scale"], interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, params["jpeg_quality"]])
+    return cv2.imdecode(buf, cv2.IMREAD_COLOR), params
+
 
 def build(out_dir: Path) -> list[Case]:
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -99,6 +157,13 @@ def build(out_dir: Path) -> list[Case]:
     cases.append(Case("form_fields", "form_fields.png", form_lines, "clean",
                       fields={"Applicant Name": "Rahim Uddin", "Loan Amount": "125000",
                               "Date": "25/12/2026", "Branch": "Mymensingh"}))
+    card = render_id_card()
+    card_lines = [" ".join(line.split()) for line in ID_CARD_LINES]
+    cv2.imwrite(str(out_dir / "id_card_clean.png"), card)
+    cases.append(Case("id_card_clean", "id_card_clean.png", card_lines, "clean", fields=ID_CARD_FIELDS))
+    poor, params = degrade_photocopy(card)
+    cv2.imwrite(str(out_dir / "id_card_poor.jpg"), poor)
+    cases.append(Case("id_card_poor", "id_card_poor.jpg", card_lines, "photocopy_photo", params, ID_CARD_FIELDS))
     (out_dir / "manifest.json").write_text(json.dumps(
         {"generator": "ocr_service.benchmark.fixtures", "font": Path(FONT).name,
          "privacy": "synthetic text only; no real documents",

@@ -11,7 +11,9 @@ after configuration.
 """
 from __future__ import annotations
 
+import difflib
 import re
+import unicodedata
 from datetime import date
 from typing import Optional
 
@@ -56,8 +58,25 @@ def parse_number(text: str) -> Optional[str]:
     return digits
 
 
+_MONTHS = {m: i for i, m in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
+_MONTHS.update({"জানুয়ারি": 1, "ফেব্রুয়ারি": 2, "মার্চ": 3, "এপ্রিল": 4, "মে": 5, "জুন": 6, "জুলাই": 7, "আগস্ট": 8,
+                "সেপ্টেম্বর": 9, "অক্টোবর": 10, "নভেম্বর": 11, "ডিসেম্বর": 12})
+_DATE_WORDS = re.compile(r"^\s*(\d{1,2})\s*[\s.,/-]\s*([^\s\d.,/-]+)\.?\s*[\s.,/-]\s*(\d{4})\s*$")
+
+
 def parse_date(text: str) -> tuple[Optional[str], Optional[str]]:
     """Returns (iso_date, problem). Ambiguous day/month is reported, not guessed."""
+    w = _DATE_WORDS.match(to_ascii_digits(text))
+    if w:
+        name = w.group(2).casefold()
+        mo = _MONTHS.get(name) or _MONTHS.get(name[:3])
+        if mo is None:
+            return None, "not a recognised month name"
+        try:
+            return date(int(w.group(3)), mo, int(w.group(1))).isoformat(), None
+        except ValueError:
+            return None, "impossible date"
     m = _DATE.match(to_ascii_digits(text))
     if not m:
         return None, "not a recognised date format"
@@ -81,8 +100,25 @@ def _row_overlap(a: BBox, b: BBox) -> float:
     return ov / max(1e-6, min(a.height, b.height))
 
 
-def _classify(label: str, value: str, f: ExtractedField) -> None:
-    if _DATE_LABEL.search(label) or _DATE.match(to_ascii_digits(value)):
+def _classify(label: str, value: str, f: ExtractedField, key: Optional[str] = None) -> None:
+    kind = _VALUE_TYPES.get(key or "")
+    if kind == "id":
+        digits = re.sub(r"\D", "", to_ascii_digits(value))
+        f.value_type = FieldValueType.NUMBER
+        f.normalized_value = digits or None
+        f.valid = len(digits) in (10, 13, 17) and len(digits) >= len(re.sub(r"\s", "", value)) - 1
+        if not f.valid:
+            f.warnings.append("A Bangladesh NID number has 10, 13 or 17 digits; check this value.")
+        return
+    if kind == "phone":
+        digits = re.sub(r"\D", "", to_ascii_digits(value))
+        f.value_type = FieldValueType.NUMBER
+        f.normalized_value = digits or None
+        f.valid = bool(re.fullmatch(r"(?:88)?01[3-9]\d{8}", digits))
+        if not f.valid:
+            f.warnings.append("A Bangladesh mobile number has 11 digits starting with 01; check this value.")
+        return
+    if kind == "date" or _DATE_LABEL.search(label) or _DATE.match(to_ascii_digits(value)):
         f.value_type = FieldValueType.DATE
         iso, problem = parse_date(value)
         f.normalized_value = iso
@@ -107,52 +143,196 @@ def _tier(*regions: Optional[Region]) -> ConfidenceTier:
     return min(tiers, key=order.index) if tiers else ConfidenceTier.UNKNOWN
 
 
+# Known labels (Bengali and English) on Bangladeshi IDs, bank and loan forms.
+# key -> aliases. Matching ignores case, spaces and punctuation and tolerates
+# small OCR slips ("Date of Birtn"); the label shown is the alias that matched.
+KNOWN_LABELS: dict[str, list[str]] = {
+    "name_bn": ["নাম"],
+    "name": ["Name", "Full Name", "Applicant Name", "Customer Name", "Borrower Name", "গ্রাহকের নাম",
+             "আবেদনকারীর নাম"],
+    "father": ["পিতা", "Father", "Father's Name", "Fathers Name", "পিতার নাম"],
+    "mother": ["মাতা", "Mother", "Mother's Name", "Mothers Name", "মাতার নাম"],
+    "spouse": ["স্বামী", "স্ত্রী", "স্বামী/স্ত্রী", "Husband", "Wife", "Spouse", "Spouse Name", "স্বামীর নাম"],
+    "date_of_birth": ["Date of Birth", "জন্ম তারিখ", "DOB", "Birth Date", "জন্মতারিখ"],
+    "nid": ["ID NO", "NID No", "NID", "ID Number", "NID Number", "National ID No", "জাতীয় পরিচয়পত্র নম্বর",
+            "এনআইডি নম্বর"],
+    "address": ["Address", "ঠিকানা", "Present Address", "Permanent Address", "বর্তমান ঠিকানা", "স্থায়ী ঠিকানা"],
+    "blood_group": ["Blood Group", "রক্তের গ্রুপ"],
+    "mobile": ["Mobile", "Mobile No", "Phone", "Phone No", "মোবাইল", "মোবাইল নম্বর", "Contact No"],
+    "account_no": ["Account No", "A/C No", "Account Number", "হিসাব নম্বর", "হিসাব নং"],
+    "loan_amount": ["Loan Amount", "Amount", "Sanctioned Amount", "ঋণের পরিমাণ", "টাকার পরিমাণ"],
+    "date": ["Date", "তারিখ", "Issue Date", "প্রদানের তারিখ"],
+    "branch": ["Branch", "শাখা"],
+    "occupation": ["Occupation", "পেশা"],
+    "place_of_birth": ["Place of Birth", "জন্মস্থান"],
+}
+_VALUE_TYPES = {"date_of_birth": "date", "date": "date", "nid": "id", "mobile": "phone", "account_no": "number",
+                "loan_amount": "number"}
+
+
+def _norm_label(s: str) -> str:
+    s = unicodedata.normalize("NFC", s).casefold()
+    return "".join(ch for ch in s if unicodedata.category(ch)[0] in "LMN")
+
+
+# Letter shapes OCR engines commonly confuse in Latin text ("Narne", "IDN0").
+_OCR_FOLD = [("rn", "m"), ("vv", "w"), ("0", "o"), ("1", "l"), ("|", "l")]
+
+
+def _fold(n: str) -> str:
+    for a, b in _OCR_FOLD:
+        n = n.replace(a, b)
+    return n
+
+
+_ALIASES = [(key, alias, _norm_label(alias)) for key, aliases in KNOWN_LABELS.items() for alias in aliases]
+
+
+def match_label(text: str) -> Optional[tuple[str, str, float]]:
+    """(key, alias, similarity) for a known label, else None."""
+    n = _norm_label(text)
+    if len(n) < 2:
+        return None
+    best = None
+    for key, alias, an in _ALIASES:
+        if n == an:
+            return key, alias, 1.0
+        if _fold(n) == _fold(an):
+            return key, alias, 0.97
+        if abs(len(n) - len(an)) > max(2, len(an) // 3):
+            continue
+        r = difflib.SequenceMatcher(None, n, an).ratio()
+        need = 0.85 if len(an) <= 4 else 0.78
+        if r >= need and (best is None or r > best[2]):
+            best = (key, alias, r)
+    return best
+
+
+def _known_prefix(text: str) -> Optional[tuple[str, str, float, str]]:
+    """A known label at the start of a line without a colon: (key, alias, score, rest)."""
+    words = text.split()
+    for k in (4, 3, 2, 1):
+        if len(words) <= k:
+            continue
+        m = match_label(" ".join(words[:k]))
+        if m and m[2] >= 0.85 and _plausible(m[0], " ".join(words[k:])):
+            return m[0], m[1], m[2], " ".join(words[k:])
+    return None
+
+
+def _plausible(key: str, value: str) -> bool:
+    """Without a colon, an ID/phone/number/date label must be followed by digits ("National ID Card" is a title)."""
+    if _VALUE_TYPES.get(key) in ("id", "phone", "number", "date"):
+        return bool(re.search(r"\d", to_ascii_digits(value)))
+    return True
+
+
+_SEP = re.compile(r"^\s*([^:：;]{1,60}?)\s*[:：;]\s*(.*?)\s*$")
+
+
+def _clean_value(v: str) -> str:
+    return " ".join(v.strip().lstrip(":：;.-").split())
+
+
 def extract_fields(page: Page) -> list[ExtractedField]:
     lines = [r for r in page.regions if r.text and r.text != "[UNREADABLE]" and r.type != RegionType.TABLE]
     fields: list[ExtractedField] = []
     used: set[str] = set()
+    W = float(page.width_px or 1000)
+    H = float(page.height_px or 1000)
 
-    def add(label: str, value: Optional[str], lr: Region, vr: Optional[Region]) -> None:
-        bbox = None
-        if lr.bbox is not None:
-            bs = [lr.bbox] + ([vr.bbox] if vr is not None and vr.bbox is not None else [])
-            bbox = BBox(x0=min(b.x0 for b in bs), y0=min(b.y0 for b in bs),
-                        x1=max(b.x1 for b in bs), y1=max(b.y1 for b in bs))
+    def add(label: str, value: Optional[str], lr: Region, vrs: list[Region], key: Optional[str] = None,
+            read_as: Optional[str] = None) -> None:
+        regs = [lr] + [v for v in vrs if v is not lr]
+        bs = [r.bbox for r in regs if r.bbox is not None]
+        bbox = BBox(x0=min(b.x0 for b in bs), y0=min(b.y0 for b in bs),
+                    x1=max(b.x1 for b in bs), y1=max(b.y1 for b in bs)) if bs else None
+        value = _clean_value(value) if value else None
+        vr = vrs[0] if vrs else None
         f = ExtractedField(id=f"p{page.index}-f{len(fields):03d}", page_index=page.index, label=label.strip(),
-                           value=value, label_region_id=lr.id, value_region_id=(vr or lr).id if value else None,
-                           bbox=bbox, tier=_tier(lr, vr))
+                           key=key, value=value or None, label_region_id=lr.id,
+                           value_region_id=(vr or lr).id if value else None, bbox=bbox, tier=_tier(*regs))
+        if read_as and _norm_label(read_as) != _norm_label(label):
+            f.warnings.append(f'Label read as "{read_as.strip()}"; matched to the known label "{label}".')
         if value:
-            _classify(label, value, f)
+            _classify(label, value, f, key)
         else:
             f.warnings.append("Label found but no value next to it.")
-        if any(r is not None and r.uncertainty != UncertaintyKind.NONE for r in (lr, vr)):
+        if any(r.uncertainty != UncertaintyKind.NONE for r in regs):
             f.warnings.append("Source text is uncertain; review before use.")
+        if len(vrs) > 1:
+            f.warnings.append(f"Value joined from {len(vrs)} pieces on the same line.")
         fields.append(f)
 
-    for r in lines:
-        if r.id in used:
-            continue
-        for line in (r.text or "").splitlines():
-            m = _INLINE.match(line)
-            if m and not _LABEL_ONLY.match(line):
-                add(m.group(1), m.group(2), r, None)
-                used.add(r.id)
-    for r in lines:
-        if r.id in used or r.bbox is None:
-            continue
-        m = _LABEL_ONLY.match(r.text or "")
-        if not m:
-            continue
-        right = [c for c in lines if c.id not in used and c.id != r.id and c.bbox is not None
-                 and c.bbox.x0 >= r.bbox.x1 - 0.01 and _row_overlap(r.bbox, c.bbox) > 0.5]
-        below = [c for c in lines if c.id not in used and c.id != r.id and c.bbox is not None
-                 and 0 <= c.bbox.y0 - r.bbox.y1 < 2.5 * r.bbox.height
-                 and abs(c.bbox.x0 - r.bbox.x0) < 0.1]
-        cand = min(right, key=lambda c: c.bbox.x0) if right else (min(below, key=lambda c: c.bbox.y0) if below else None)
-        used.add(r.id)
+    # 1. rows: lines that share a baseline, left to right
+    rows: list[list[Region]] = []
+    for r in sorted((r for r in lines if r.bbox is not None), key=lambda r: (r.bbox.y0 + r.bbox.y1) / 2):
+        for row in rows:
+            if _row_overlap(row[0].bbox, r.bbox) > 0.5:
+                row.append(r)
+                break
+        else:
+            rows.append([r])
+    pending_label_only: list[tuple[Region, str, Optional[tuple]]] = []
+
+    for row in rows:
+        row.sort(key=lambda r: r.bbox.x0)
+        cur = None  # [label, key, read_as, label_region, value_texts, value_regions, last_region]
+        done: list[list] = []
+        for frag in row:
+            text = frag.text or ""
+            m = _SEP.match(text) if (":" in text or "：" in text or ";" in text) else None
+            known = match_label(m.group(1)) if m else None
+            if m and (":" in text or "：" in text or known):
+                if cur:
+                    done.append(cur)
+                label_txt, value_txt = m.group(1), m.group(2)
+                label, key = (known[1], known[0]) if known else (label_txt, None)
+                cur = [label, key, label_txt, frag, [value_txt] if value_txt else [], [frag] if value_txt else [], frag]
+                continue
+            whole = match_label(text) if ":" not in text else None
+            if whole and whole[2] >= 0.9 and (cur is None or whole[0] != cur[1]):
+                if cur:  # a label on its own ("পিতা"), its value is the next piece on the row
+                    done.append(cur)
+                cur = [whole[1], whole[0], text, frag, [], [], frag]
+                continue
+            kp = _known_prefix(text)
+            if kp and (cur is None or kp[0] != cur[1]):
+                if cur:
+                    done.append(cur)
+                cur = [kp[1], kp[0], " ".join(text.split()[: len(text.split()) - len(kp[3].split())]), frag,
+                       [kp[3]], [frag], frag]
+                continue
+            if cur is not None:
+                h_px = max(cur[6].bbox.height, frag.bbox.height) * H
+                gap_px = (frag.bbox.x0 - cur[6].bbox.x1) * W
+                if gap_px <= 8 * h_px:
+                    cur[4].append(text)
+                    cur[5].append(frag)
+                    cur[6] = frag
+                    continue
+            if cur:
+                done.append(cur)
+                cur = None
+        if cur:
+            done.append(cur)
+        for label, key, read_as, lr, vtexts, vregs, _ in done:
+            used.add(lr.id)
+            used.update(v.id for v in vregs)
+            if vtexts:
+                add(label, " ".join(vtexts), lr, vregs, key, read_as)
+            else:
+                pending_label_only.append((lr, label, (key, read_as)))
+
+    # 2. a label with nothing to its right: take the line directly below
+    for lr, label, (key, read_as) in pending_label_only:
+        below = [c for c in lines if c.id not in used and c.bbox is not None
+                 and 0 <= c.bbox.y0 - lr.bbox.y1 < 2.5 * lr.bbox.height
+                 and abs(c.bbox.x0 - lr.bbox.x0) < 0.1 and not _SEP.match(c.text or "")]
+        cand = min(below, key=lambda c: c.bbox.y0) if below else None
         if cand is not None:
             used.add(cand.id)
-        add(m.group(1), cand.text if cand else None, r, cand)
+        add(label, cand.text if cand else None, lr, [cand] if cand else [], key, read_as)
 
     # DOCX / native tables with two columns: treat as label | value rows
     for r in page.regions:
