@@ -126,4 +126,30 @@ class ApiClient {
   Future<void> delete(String docId) => _json(_http.delete(_u('/documents/$docId')));
   Future<int> deleteAll() async =>
       ((await _json(_http.delete(_u('/documents', {'confirm': 'true'}))))['deleted'] as num).toInt();
+
+  /// Whether a Gemini key is set and whether this app may change it. The key is never returned.
+  Future<CloudSettings> cloudSettings() async =>
+      CloudSettings.fromJson(await _json(_http.get(_u('/settings/cloud'))) as Map<String, dynamic>);
+
+  /// Saves the key on this computer (the service's settings file) and applies it at once.
+  /// Returns the service's check message (e.g. whether Google accepted the key).
+  Future<(bool verified, String message)> setGeminiKey(String key) async {
+    final j = await _json(_http.put(_u('/settings/gemini-key'),
+        headers: {'Content-Type': 'application/json'}, body: jsonEncode({'api_key': key})));
+    return (j['verified'] == true, (j['message'] ?? '').toString());
+  }
+
+  Future<void> removeGeminiKey() => _json(_http.delete(_u('/settings/gemini-key')));
+
+  /// Versions, folders, reader status and the end of the service log (no document text, no keys).
+  Future<Map<String, dynamic>> diagnostics() async =>
+      (await _json(_http.get(_u('/diagnostics')))) as Map<String, dynamic>;
+}
+
+class CloudSettings {
+  final bool geminiKeySet, editable;
+  final String? settingsFile;
+  CloudSettings(this.geminiKeySet, this.editable, this.settingsFile);
+  factory CloudSettings.fromJson(Map<String, dynamic> j) => CloudSettings(
+      j['gemini_key_set'] == true, j['settings_editable'] == true, j['settings_file'] as String?);
 }

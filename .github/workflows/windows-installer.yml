@@ -83,6 +83,34 @@ jobs:
           iscc /DAppVersion=${{ env.APP_VERSION }} /DSourceDir=..\stage installer\DocAnalyzer.iss
           Get-Item dist\DocAnalyzer-Setup.exe | Format-Table Name, Length
 
+      - name: Install and open the app like a user would
+        shell: pwsh
+        run: |
+          Start-Process dist\DocAnalyzer-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\DocAnalyzer\doc_analyzer.exe"
+          if (-not (Test-Path $app)) { throw "app not installed at $app" }
+          $p = Start-Process $app -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 150; $i++) {
+            try { if ((Invoke-RestMethod http://127.0.0.1:8765/health -TimeoutSec 3).status -eq 'ok') { $ok = $true; break } } catch {}
+            Start-Sleep 2
+          }
+          if (-not $ok) {
+            Get-Content "$env:LOCALAPPDATA\DocAnalyzer\logs\service.log" -Tail 60 -ErrorAction SilentlyContinue
+            throw "the app did not start its analysis service"
+          }
+          "Service started by the app after about $($i * 2) s"
+          (Invoke-RestMethod http://127.0.0.1:8765/providers).providers | Format-Table provider_id, configured, message
+          # Closing the app must also stop the service (it watches the app's process).
+          Stop-Process -Id $p.Id -Force
+          $gone = $false
+          for ($i = 0; $i -lt 20; $i++) {
+            if (-not (Get-Process doc_analyzer_service -ErrorAction SilentlyContinue)) { $gone = $true; break }
+            Start-Sleep 2
+          }
+          if (-not $gone) { throw "the service kept running after the app closed" }
+          "Service stopped after the app closed"
+
       - uses: actions/upload-artifact@v4
         with:
           name: DocAnalyzer-Setup-${{ env.APP_VERSION }}

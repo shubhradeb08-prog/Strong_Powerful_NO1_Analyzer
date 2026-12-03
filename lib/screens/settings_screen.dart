@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../providers/app_state.dart';
+import 'package:flutter/services.dart';
+
 import '../services/api_client.dart';
+import '../services/problem_report.dart';
+import '../widgets/gemini_key_card.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.state});
@@ -75,7 +79,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: Text('${p.configured ? 'Ready' : 'Not set up'} · ${p.message}\n${p.retention}'),
             isThreeLine: true,
           ),
+        const SizedBox(height: 12),
+        if (s.serviceOnline == true) GeminiKeyCard(state: s),
         const Divider(height: 32),
+        ListTile(
+          leading: const Icon(Icons.bug_report_outlined),
+          title: const Text('Copy problem report'),
+          subtitle: const Text('Copies versions, reader status and the service log (no document text, no keys) '
+              'so you can paste it into a message.'),
+          onTap: () => copyProblemReport(context, s),
+        ),
         ListTile(
           leading: const Icon(Icons.delete_forever_outlined),
           title: const Text('Delete all stored documents'),
@@ -85,4 +98,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ]),
     );
   }
+}
+
+/// Builds the problem report, copies it, and confirms.
+Future<void> copyProblemReport(BuildContext context, AppState s) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final text = await buildProblemReport(s.api, s.launcher);
+  await Clipboard.setData(ClipboardData(text: text));
+  messenger.showSnackBar(const SnackBar(content: Text('Problem report copied. Paste it into your message.')));
 }

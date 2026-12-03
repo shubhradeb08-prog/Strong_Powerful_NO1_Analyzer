@@ -13,9 +13,11 @@
 Everything is inside: the app, the reading service and the Bengali and English reading models.
 You do not need Python or Flutter. Documents stay on your PC.
 
-- **Optional Gemini key:** open `%LOCALAPPDATA%\DocAnalyzer\settings.env` in Notepad, paste the key after
-  `GEMINI_API_KEY=`, save, and restart the app. (Read the Gemini notes further down first.)
-- **Problems:** the service log is `%LOCALAPPDATA%\DocAnalyzer\logs\service.log`.
+- **Optional Gemini key:** in the app, click the gear icon (Settings). Under **Gemini cloud second opinion**,
+  follow the three steps, paste the key and press **Save**. It works straight away, no restart.
+  (Read the Gemini notes further down first.)
+- **Problems:** Settings, then **Copy problem report**, and paste it into your message. The service log is
+  `%LOCALAPPDATA%\DocAnalyzer\logs\service.log`.
 - **Uninstall:** Windows Settings, Apps, Document Analyzer, Uninstall. Your stored documents in
   `%LOCALAPPDATA%\DocAnalyzer` are kept; delete them first from the app's Settings if you want them gone.
 

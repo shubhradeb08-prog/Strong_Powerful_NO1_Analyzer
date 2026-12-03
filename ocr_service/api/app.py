@@ -32,6 +32,10 @@ from ..validation import ValidationError, validate_upload
 log = logging.getLogger("analyzer")
 
 
+class GeminiKeyIn(BaseModel):
+    api_key: str
+
+
 class CorrectionIn(BaseModel):
     region_id: str
     new_text: Optional[str]
@@ -79,6 +83,84 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         return {"providers": registry.describe(),
                 "note": "Local providers keep documents on this computer. Cloud providers receive data only "
                         "when a request sets allow_cloud_upload=true and names them."}
+
+    @app.get("/settings/cloud")
+    def cloud_settings():
+        """Whether a Gemini key is set and whether the app may change it. The key itself is never returned."""
+        from ..settings_file import settings_path
+
+        p = settings_path()
+        return {"gemini_key_set": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
+                "settings_editable": p is not None,
+                "settings_file": str(p) if p else None}
+
+    def _settings_file():
+        from ..settings_file import settings_path
+
+        p = settings_path()
+        if p is None:
+            raise HTTPException(409, {"code": "not_editable",
+                                      "message": "This service reads its key from the environment or .env file. "
+                                                 "Set GEMINI_API_KEY there and restart the service."})
+        return p
+
+    # PUT/DELETE with a JSON body: a web page cannot send these to the local service
+    # without a CORS preflight, which the service does not allow.
+    @app.put("/settings/gemini-key")
+    def set_gemini_key(body: GeminiKeyIn):
+        from ..settings_file import SettingsFileError, set_value
+
+        key = body.api_key.strip()
+        if not (20 <= len(key) <= 200) or any(c.isspace() for c in key) or not key.isascii():
+            raise HTTPException(400, {"code": "invalid_key",
+                                      "message": "That does not look like a Gemini API key. Copy the whole key "
+                                                 "from Google AI Studio (it usually starts with AIza)."})
+        path = _settings_file()
+        try:
+            set_value(path, "GEMINI_API_KEY", key)
+        except (OSError, SettingsFileError):
+            raise HTTPException(500, {"code": "save_failed", "message": "Could not save the settings file."})
+        os.environ["GEMINI_API_KEY"] = key
+        log.info("gemini key updated")
+        status = None
+        try:
+            status = registry.get("gemini_cloud").health_check()
+        except Exception:  # registry without Gemini (tests) or network trouble
+            pass
+        return {"ok": True, "verified": bool(status and status.healthy),
+                "message": status.message if status else "Saved."}
+
+    @app.delete("/settings/gemini-key")
+    def remove_gemini_key():
+        from ..settings_file import SettingsFileError, set_value
+
+        path = _settings_file()
+        try:
+            set_value(path, "GEMINI_API_KEY", None)
+        except (OSError, SettingsFileError):
+            raise HTTPException(500, {"code": "save_failed", "message": "Could not save the settings file."})
+        os.environ.pop("GEMINI_API_KEY", None)
+        log.info("gemini key removed")
+        return {"ok": True}
+
+    @app.get("/diagnostics")
+    def diagnostics():
+        """For problem reports: versions, folders, reader status and the end of the service log.
+        The log holds ids, sizes and errors only, never document text or keys."""
+        import platform
+        import sys as _sys
+        from pathlib import Path as _Path
+
+        log_tail: list[str] = []
+        for h in logging.getLogger().handlers:
+            fn = getattr(getattr(h, "stream", None), "name", None)
+            if isinstance(fn, str) and fn.endswith(".log") and _Path(fn).exists():
+                log_tail = _Path(fn).read_text(encoding="utf-8", errors="replace").splitlines()[-60:]
+                break
+        return {"service_version": app.version, "python": _sys.version.split()[0], "os": platform.platform(),
+                "frozen": bool(getattr(_sys, "frozen", False)), "data_dir": str(settings.data_dir),
+                "providers": [{k: p[k] for k in ("provider_id", "configured", "message")} for p in registry.describe()],
+                "log_tail": log_tail}
 
     @app.post("/documents", status_code=202)
     async def upload(

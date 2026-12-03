@@ -59,6 +59,7 @@ def configure(port: int) -> Path:
     if not settings_file.exists():
         settings_file.write_text(SETTINGS_TEMPLATE, encoding="utf-8")
     load_settings_file(settings_file)
+    os.environ.setdefault("ANALYZER_SETTINGS_FILE", str(settings_file))
     os.environ.setdefault("ANALYZER_DATA_DIR", str(root / "data"))
     bundled = app_root() / "models"
     if bundled.exists():
@@ -87,9 +88,14 @@ def _process_alive(pid: int) -> bool:
         import ctypes
 
         kernel32 = ctypes.windll.kernel32
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
         handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
         if not handle:
-            return False
+            # 87 = ERROR_INVALID_PARAMETER: no process with this id. Any other error
+            # (e.g. access denied) means we cannot tell, so keep running.
+            return kernel32.GetLastError() != 87
         try:
             return kernel32.WaitForSingleObject(handle, 0) == 0x102  # WAIT_TIMEOUT: still running
         finally:
@@ -103,7 +109,7 @@ def _process_alive(pid: int) -> bool:
     return True
 
 
-def watch_parent(pid: int, interval: float = 3.0) -> None:
+def watch_parent(pid: int, interval: float = 5.0) -> None:
     """Exit when the app that started the service is gone (e.g. it crashed), so no
     orphaned service keeps running in the background."""
     import threading

@@ -159,6 +159,15 @@ class _StatusCard extends StatelessWidget {
                   ? 'It did not start. Press Refresh to try again. If it still fails, reinstall Document Analyzer.'
                   : 'Start it with run_service.bat (see the setup guide), then press Refresh.'),
             ),
+          if (online == false)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: OutlinedButton.icon(
+                onPressed: () => copyProblemReport(context, state),
+                icon: const Icon(Icons.bug_report_outlined),
+                label: const Text('Copy problem report'),
+              ),
+            ),
           if (online == true) ...[
             const SizedBox(height: 12),
             Text(
@@ -169,7 +178,7 @@ class _StatusCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               state.cloudReady.isEmpty
-                  ? 'Cloud second opinion: off (no key set).'
+                  ? 'Cloud second opinion: off. To turn it on, add a free Gemini key in Settings (gear icon).'
                   : 'Cloud second opinion available: ${state.cloudReady.map((p) => p.name).join(', ')}. '
                       'You are asked before anything is sent.',
               style: theme.textTheme.bodySmall,

@@ -21,6 +21,12 @@ class ServiceLauncher {
   Process? _process;
   Future<bool>? _starting;
 
+  /// For problem reports: exit code of the last service run that stopped, and start time.
+  int? lastExitCode;
+  DateTime? lastStartAt;
+  String? lastError;
+  String? get executable => _executable;
+
   /// True when a bundled service exists that this app can start.
   bool get available => _executable != null;
   bool get running => _process != null;
@@ -37,7 +43,7 @@ class ServiceLauncher {
   }
 
   /// Starts the service (once) and waits until /health answers or [timeout] passes.
-  Future<bool> start(ApiClient api, {Duration timeout = const Duration(seconds: 120)}) {
+  Future<bool> start(ApiClient api, {Duration timeout = const Duration(minutes: 5)}) {
     return _starting ??= _start(api, timeout).whenComplete(() => _starting = null);
   }
 
@@ -54,13 +60,18 @@ class ServiceLauncher {
           workingDirectory: File(exe).parent.path,
         );
         _process = p;
+        lastStartAt = DateTime.now();
+        lastExitCode = null;
+        lastError = null;
         // Output goes to the service's own log file; drain the pipes so they never fill up.
         p.stdout.drain<void>();
         p.stderr.drain<void>();
-        p.exitCode.then((_) {
+        p.exitCode.then((code) {
+          lastExitCode = code;
           if (identical(_process, p)) _process = null;
         });
-      } on ProcessException {
+      } on ProcessException catch (e) {
+        lastError = e.message;
         return false;
       }
     }
