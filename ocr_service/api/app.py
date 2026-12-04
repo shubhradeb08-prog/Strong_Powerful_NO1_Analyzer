@@ -434,6 +434,11 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
 
         return {"query": q, "results": search(results(), q, limit=max(1, min(limit, 200)))}
 
+    from ..vault.store import VaultStore
+    from .vault_routes import register as register_vault_routes
+
+    register_vault_routes(app, VaultStore(settings.data_dir / "_vault"), _doc, _summaries)
+
     @app.delete("/documents")
     def purge(confirm: bool = False):
         if not confirm:

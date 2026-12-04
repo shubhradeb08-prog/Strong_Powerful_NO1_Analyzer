@@ -68,6 +68,17 @@ try:
     print("loan tools: excel", len(xlsx), "bytes, sample", len(sample), "bytes, words:", words["words_en"])
     if xlsx[:2] != b"PK" or sample[:2] != b"PK" or words["words_en"] != "One Lakh Twenty Five Thousand Taka Only":
         sys.exit("loan tools are not working in the packaged service")
+    # Documents vault: suggestion, filing and the Excel index.
+    sug = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/vault/suggest/{doc['document_id']}", timeout=30))
+    vreq = urllib.request.Request(f"http://127.0.0.1:{PORT}/vault/entries", json.dumps(sug["draft"]).encode(),
+                                  {"Content-Type": "application/json"})
+    entry = json.load(urllib.request.urlopen(vreq, timeout=30))
+    vx = urllib.request.urlopen(f"http://127.0.0.1:{PORT}/vault/index.xlsx", timeout=60).read()
+    cats = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/vault/categories", timeout=30))
+    print("vault: filed under", entry["category"], "/", entry["subcategory"], "entries", cats["entries"],
+          "excel", len(vx), "bytes")
+    if cats["entries"] != 1 or vx[:2] != b"PK":
+        sys.exit("the documents vault is not working in the packaged service")
     print("smoke test passed")
 finally:
     proc.kill()

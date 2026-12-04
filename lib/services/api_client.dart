@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/document_result.dart';
 import '../models/loan.dart';
+import '../models/vault.dart';
 
 class ApiException implements Exception {
   final int? status;
@@ -225,6 +226,55 @@ class ApiClient {
       [for (final x in (rep['warnings'] as List? ?? const [])) x.toString()],
     );
   }
+
+  // ---- documents vault ----
+  Future<VaultOverview> vaultOverview() async =>
+      VaultOverview.fromJson(await _json(_http.get(_u('/vault/categories'))) as Map<String, dynamic>);
+
+  Future<List<VaultEntry>> vaultEntries(
+      {String? category, String? subcategory, String? query, bool dueSoon = false}) async {
+    final q = <String, String>{
+      'category': ?category,
+      'subcategory': ?subcategory,
+      if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+      if (dueSoon) 'due': 'soon',
+    };
+    final j = await _json(_http.get(_u('/vault/entries', q.isEmpty ? null : q)));
+    return [for (final e in (j['entries'] as List)) VaultEntry.fromJson(e as Map<String, dynamic>)];
+  }
+
+  Future<VaultEntry> saveVaultEntry(VaultEntry e) async => VaultEntry.fromJson(await _json(e.id == null
+      ? _http.post(_u('/vault/entries'), headers: _jsonHeaders, body: jsonEncode(e.toJson()))
+      : _http.put(_u('/vault/entries/${e.id}'), headers: _jsonHeaders, body: jsonEncode(e.toJson()))) as Map<String, dynamic>);
+
+  Future<void> deleteVaultEntry(String id) => _json(_http.delete(_u('/vault/entries/$id')));
+
+  Future<VaultSuggestion> vaultSuggest(String docId) async =>
+      VaultSuggestion.fromJson(await _json(_http.get(_u('/vault/suggest/$docId'))) as Map<String, dynamic>);
+
+  Future<List<VaultSuggestion>> vaultUnfiled() async {
+    final j = await _json(_http.get(_u('/vault/unfiled')));
+    return [for (final d in (j['documents'] as List)) VaultSuggestion.fromJson(d as Map<String, dynamic>)];
+  }
+
+  Future<void> addVaultSubcategory(
+          {String? category, String? newCategoryName, required String name, List<String> topics = const [],
+          String how = '', String when = ''}) =>
+      _json(_http.post(_u('/vault/categories'),
+          headers: _jsonHeaders,
+          body: jsonEncode({
+            'category': category ?? '',
+            'category_name': newCategoryName ?? '',
+            'name': name,
+            'topics': topics,
+            'how': how,
+            'when': when,
+          })));
+
+  Future<void> deleteVaultSubcategory(String category, String sub) =>
+      _json(_http.delete(_u('/vault/categories/$category/$sub')));
+
+  Future<Uint8List> vaultIndexExcel() => _bytes(_http.get(_u('/vault/index.xlsx')), 'Excel index');
 
   Future<void> cleanup(String docId) => _json(_http.post(_u('/documents/$docId/cleanup')));
   Future<void> delete(String docId) => _json(_http.delete(_u('/documents/$docId')));

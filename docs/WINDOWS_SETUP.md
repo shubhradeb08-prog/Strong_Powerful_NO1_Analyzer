@@ -99,6 +99,27 @@ Open **Loan tools** in the side menu.
 5. **Export to Excel**: one workbook with a row per document, a sheet of everything to check, and the amount-in-words results.
 6. **Amount to words**: type any amount to get the words in English and Bengali (lakh/crore system), ready to copy.
 
+## Documents vault
+
+Open **Vault** in the side menu. Every paper is filed by category and subcategory (Identity and KYC,
+Loan papers, Property and collateral, Business papers, Income and tax, Bank account papers, Letters and
+certificates, Education, Other). Each subcategory shows its key topics, how the paper is used and when it is
+needed.
+
+- **File my documents** suggests a place for every analysed document from words read on it (for example
+  "ID NO" and the father's and mother's names for an NID card), and shows those words. Untick or edit
+  anything before filing.
+- **New entry** files one paper, or writes a note with no document. Add key topics, how and when to use it,
+  tags and a valid-until date.
+- **Expired or due soon** lists papers whose valid-until date has passed or falls in the next 30 days
+  (trade licence, valuation, reply deadlines).
+- The search box looks in titles, topics, notes and the document's own text, in Bengali and English.
+- **Excel index** saves the whole vault and the guidance as a workbook.
+- Add your own subcategories (or a whole new category) with the folder button next to Categories.
+
+Every change to an entry is saved as a new version; removing an entry never deletes the document.
+The guidance is general practice; your bank's own circulars come first.
+
 ## Optional: Gemini second opinion (no card needed)
 
 1. Sign in at https://aistudio.google.com/apikey with a Google account and click **Create API key**.

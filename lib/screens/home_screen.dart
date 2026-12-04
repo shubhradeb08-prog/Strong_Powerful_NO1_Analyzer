@@ -15,10 +15,11 @@ import 'loan_page.dart';
 import 'process_dialog.dart';
 import 'review_page.dart';
 import 'settings_screen.dart';
+import 'vault_page.dart';
 
 const allowedExtensions = ['pdf', 'docx', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'bmp', 'heic', 'heif'];
 
-/// The app window: side menu (Dashboard, Documents, To check, Loan tools, Settings), top bar
+/// The app window: side menu (Dashboard, Documents, To check, Loan tools, Vault, Settings), top bar
 /// with search, and drag-and-drop of files anywhere in the window.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.state});
@@ -147,6 +148,7 @@ class _HomeScreenState extends State<HomeScreen> {
       1 => DocumentsPage(state: s, onOpenDoc: _openDoc, onDelete: _delete, initialQuery: _query),
       2 => ReviewPage(state: s, onOpenDoc: _openDoc),
       3 => LoanPage(state: s, onOpenDoc: _openDoc),
+      4 => VaultPage(state: s, onOpenDoc: _openDoc),
       _ => SettingsScreen(state: s, embedded: true),
     };
     return DropTarget(
@@ -189,6 +191,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: Icon(Icons.account_balance_outlined),
                     selectedIcon: Icon(Icons.account_balance_rounded),
                     label: Text('Loan tools')),
+                const NavigationRailDestination(
+                    icon: Icon(Icons.inventory_2_outlined),
+                    selectedIcon: Icon(Icons.inventory_2_rounded),
+                    label: Text('Vault')),
                 const NavigationRailDestination(
                     icon: Icon(Icons.settings_outlined),
                     selectedIcon: Icon(Icons.settings_rounded),

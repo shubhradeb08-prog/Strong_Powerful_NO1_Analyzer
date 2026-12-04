@@ -102,10 +102,12 @@ class DashboardPage extends StatelessWidget {
             color: Brand.teal,
             title: state.cloudReady.isEmpty ? 'Add Gemini second opinion' : 'Gemini second opinion is on',
             subtitle: state.cloudReady.isEmpty ? 'Free key, set up in Settings' : 'Use "Cloud check" on a document',
-            onTap: () => onGoto(4),
+            onTap: () => onGoto(5),
           ),
           _Action(icon: Icons.account_balance_rounded, color: Brand.navy, title: 'Loan tools',
               subtitle: 'Check a loan file, amount in words, fill bank formats', onTap: () => onGoto(3)),
+          _Action(icon: Icons.inventory_2_rounded, color: Brand.gold, title: 'Documents vault',
+              subtitle: 'File papers by category, with how and when to use them', onTap: () => onGoto(4)),
         ]),
       );
 
