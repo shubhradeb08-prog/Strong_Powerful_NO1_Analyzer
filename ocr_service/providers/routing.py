@@ -38,6 +38,7 @@ from ..domain.models import (
     UncertaintyKind,
     utcnow,
 )
+from ..preprocessing.line_reread import reread_lines
 from ..preprocessing.ocr_passes import PRIMARY, STRONG, is_weak, merge_passes, prepare
 from .base import AnalyzeOptions, ProviderError
 from .registry import UploadDecision
@@ -129,8 +130,24 @@ def run_recognition(result: DocumentResult, page_images: dict[int, np.ndarray], 
                     regions = res.regions if n == 0 else merge_passes(regions, res.regions)
                     if ps is not None:
                         page.enhancement.append(f"Read pass {n + 1}: " + ", ".join(ps.steps))
-                        if n == 0 and save_image is not None:
-                            page.enhanced_ref = save_image(page.index, ps.name, img)
+                        if n == 0:
+                            first_img = img
+                            if save_image is not None:
+                                page.enhanced_ref = save_image(page.index, ps.name, img)
+                if auto_enhance and regions and hasattr(local, "recognize_line") \
+                        and os.environ.get("ANALYZER_LINE_REREAD", "1") != "0":
+                    t0, start = time.perf_counter(), utcnow()
+                    improved = 0
+                    try:
+                        regions, improved = reread_lines(regions, first_img, local.recognize_line,
+                                                         local.has_latin_reader(), cancel.is_set)
+                    except ProviderError:
+                        pass  # the page reading stands; re-reading is only an improvement
+                    finally:
+                        _timing(result, "recognition:line_reread", local.provider_id, t0, start)
+                    if improved:
+                        page.enhancement.append(f"{improved} weak or split line(s) read again from several edited "
+                                                "copies (noise removed, contrast, levels, sharpened, darker)")
             except ProviderError as e:
                 failed.append(page.index)
                 page.issues.append(Issue(code=f"ocr_{e.code}", severity=Severity.ERROR, page_index=page.index,

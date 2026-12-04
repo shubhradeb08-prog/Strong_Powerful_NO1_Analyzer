@@ -256,7 +256,8 @@ def _clean_value(v: str) -> str:
 
 
 def extract_fields(page: Page) -> list[ExtractedField]:
-    lines = [r for r in page.regions if r.text and r.text != "[UNREADABLE]" and r.type != RegionType.TABLE]
+    lines = [r for r in page.regions if r.text and r.text != "[UNREADABLE]"
+             and r.type not in (RegionType.TABLE, RegionType.CHECKBOX)]
     fields: list[ExtractedField] = []
     used: set[str] = set()
     W = float(page.width_px or 1000)
@@ -444,8 +445,10 @@ def label_checkboxes(page: Page, checkboxes: list[Region]) -> list[ExtractedFiel
     lines = [r for r in page.regions if r.text and r.bbox is not None and r.type != RegionType.CHECKBOX]
     out: list[ExtractedField] = []
     for cb in checkboxes:
+        # a box sits beside text of about its own height; a speck under a number is not a checkbox for it
         right = [l for l in lines if l.bbox.x0 >= cb.bbox.x1 - 0.005 and l.bbox.x0 - cb.bbox.x1 < 0.1
-                 and _row_overlap(cb.bbox, l.bbox) > 0.4]
+                 and _row_overlap(cb.bbox, l.bbox) > 0.4 and 0.4 <= cb.bbox.height / max(1e-6, l.bbox.height) <= 2.5
+                 and not re.fullmatch(r"[\d\s.,/:-]+", to_ascii_digits(l.text or ""))]
         label = min(right, key=lambda l: l.bbox.x0) if right else None
         f = ExtractedField(
             id=f"p{page.index}-cbf{len(out):03d}", page_index=page.index,

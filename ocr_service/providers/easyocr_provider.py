@@ -53,6 +53,8 @@ class EasyOcrProvider(OcrProvider):
         """reader_factory(langs, model_dir, download) -> object with readtext(); injectable for tests."""
         self._factory = reader_factory
         self._reader = None
+        self._en_reader: Any = None
+        self._en_tried = False
         self._lock = threading.Lock()
 
     @property
@@ -113,6 +115,43 @@ class EasyOcrProvider(OcrProvider):
                 except Exception as e:
                     raise ProviderError("model_unavailable", f"Could not load EasyOCR models ({type(e).__name__}).") from e
             return self._reader
+
+    def _get_en_reader(self):
+        """English-only reader (english_g2 model): reads Latin lines far better than the Bengali model,
+        which also covers English letters. None when the model is not installed."""
+        with self._lock:
+            if not self._en_tried:
+                self._en_tried = True
+                mdir, dl = _model_dir(), _allow_download()
+                try:
+                    if self._factory is not None:
+                        self._en_reader = self._factory(["en"], mdir, dl)
+                    elif (mdir / "english_g2.pth").exists() or dl:
+                        import easyocr
+
+                        self._en_reader = easyocr.Reader(["en"], gpu=False, model_storage_directory=str(mdir),
+                                                         download_enabled=dl, verbose=False)
+                except Exception:
+                    self._en_reader = None  # line re-reading then uses the main reader only
+            return self._en_reader
+
+    def has_latin_reader(self) -> bool:
+        return self._get_en_reader() is not None
+
+    def recognize_line(self, crop: np.ndarray, latin: bool = False) -> tuple[str, float]:
+        """Read one text line that is already cut out (no detection step). Returns (text, confidence)."""
+        reader = (self._get_en_reader() if latin else None) or self._get_reader()
+        h, w = crop.shape[:2]
+        try:
+            res = reader.recognize(crop, horizontal_list=[[0, w, 0, h]], free_list=[], detail=1, paragraph=False)
+        except MemoryError as e:
+            raise ProviderError("resource_exhausted", "Ran out of memory during OCR.") from e
+        except Exception as e:
+            raise ProviderError("engine_error", f"EasyOCR failed ({type(e).__name__}).") from e
+        if not res:
+            return "", 0.0
+        _, text, conf = res[0]
+        return " ".join(str(text).split()), min(1.0, max(0.0, float(conf)))
 
     # ---- recognition -----------------------------------------------------
     def analyze_page_image(self, image: np.ndarray, page_index: int, id_prefix: str,

@@ -50,33 +50,52 @@ Blank page: 0 characters produced (no invented text).
 Tried and rejected (measured worse): contrast stretching, light normalisation and black/white thresholding
 before EasyOCR. They are still available in the app's Adjust panel for a person to try on one page.
 
+## Line re-reading (v0.1.8)
+
+After the page is read, pieces on one line ("Date of Birtn:" | "11" | "Sep" | "1983") are joined, and every
+weak or split line is cut out and read again from six edited copies (as is, noise removed, local contrast,
+levels, sharpened, darker). A word-by-word vote across the copies picks the reading; Latin-script lines are
+read with EasyOCR's English-only model. The old reading is kept as a candidate. Turn it off with
+`ANALYZER_LINE_REREAD=0`.
+
+| Measure (18 synthetic cases) | Without re-read | With re-read |
+|---|---|---|
+| Mean CER | 0.0361 | 0.0192 |
+| Mean WER | 0.1096 | 0.0585 |
+| Seconds per page | 9.48 | 7.96 |
+| Characters invented on blank page | 0 | 0 |
+
+Per case: `en_skew` 0.163 -> 0.026, `bn_blur` 0.184 -> 0.126, `id_card_clean` fields 5/6 -> 6/6,
+`id_card_poor` CER 0.131 -> 0.093 and fields 3/6 -> 4/6, `form_fields` 3/4 -> 4/4. `bn_low_res` got
+slightly worse (0.058 -> 0.081). On one real worn photocopy shared by the user (kept out of the repo) CER
+went from 0.27 to 0.11.
+
 ## What still fails
 
-- `id_card_poor`: three of six fields are still wrong because the Bengali letters themselves are misread
-  ("নাম" read as "দম", "রহিমা" as "ররিম]"). Pairing is right; the reading is not. These lines are marked
-  Low/Medium and appear under "To check". A cloud check (Gemini, with your own key) or the Adjust panel is
-  the way to fix them today.
-- `bn_blur` (CER 0.18): heavy blur still loses Bengali vowel signs.
-- `en_skew` (CER 0.16): a 4 degree tilt splits the first line.
+- Badly worn Bengali lines on photocopies (for example the mother's name) are still misread by the
+  EasyOCR Bengali model. They are marked Low and listed under "To check"; a cloud check (Gemini, with your
+  own key) is the way to fix them.
+- `id_card_poor`: two of six fields are still wrong for the same reason.
+- `bn_blur` (CER 0.13): heavy blur still loses Bengali vowel signs.
 
 ## Summary (now)
 
 ```json
 {
   "cases": 18,
-  "mean_cer": 0.0361,
-  "mean_wer": 0.1096,
+  "mean_cer": 0.0192,
+  "mean_wer": 0.0585,
   "mean_cer_by_degradation": {
-    "blur": 0.092,
-    "clean": 0.0116,
-    "jpeg": 0.0123,
-    "low_res": 0.0288,
-    "noise": 0.0032,
-    "photocopy_photo": 0.1314,
+    "blur": 0.0632,
+    "clean": 0.0,
+    "jpeg": 0.0,
+    "low_res": 0.0403,
+    "noise": 0.0,
+    "photocopy_photo": 0.0932,
     "shadow": 0.0,
-    "skew": 0.0817
+    "skew": 0.0131
   },
-  "mean_seconds_per_page": 6.85,
+  "mean_seconds_per_page": 7.96,
   "hallucinated_chars_on_blank": 0,
   "failed_cases": []
 }
