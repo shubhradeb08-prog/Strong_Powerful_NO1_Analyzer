@@ -36,7 +36,7 @@ from ..preprocessing.quality import to_gray
 BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 _INLINE = re.compile(r"^\s*([^:：]{2,60}?)\s*[:：]\s*(.+?)\s*$")
 _LABEL_ONLY = re.compile(r"^\s*([^:：]{2,60}?)\s*[:：]\s*$")
-_NUMBER = re.compile(r"^[\s৳$€£¥₹Tk.]*[-+]?\d{1,3}(?:[,\s]?\d{2,3})*(?:\.\d+)?\s*(?:/-|Tk\.?|টাকা)?\s*$", re.I)
+_NUMBER = re.compile(r"^[\s৳$€£¥₹Tk.]*([-+]?\d{1,3}(?:[,\s]?\d{2,3})*(?:\.\d+)?)\s*(?:/-|Tk\.?|টাকা)?\s*$", re.I)
 _DATE = re.compile(r"^\s*(\d{1,4})[./-](\d{1,2})[./-](\d{1,4})\s*$")
 _DATE_LABEL = re.compile(r"(?i)date|dob|birth|তারিখ")
 _NUMBER_LABEL = re.compile(r"(?i)amount|total|no\.?|number|phone|mobile|qty|price|টাকা|পরিমাণ|নম্বর|মোবাইল")
@@ -48,9 +48,10 @@ def to_ascii_digits(text: str) -> str:
 
 def parse_number(text: str) -> Optional[str]:
     t = to_ascii_digits(text).strip()
-    if not _NUMBER.match(t):
+    m = _NUMBER.match(t)
+    if not m:
         return None
-    digits = re.sub(r"[^\d.\-+]", "", t)
+    digits = re.sub(r"[^\d.\-+]", "", m.group(1))
     try:
         float(digits)
     except ValueError:
@@ -118,6 +119,16 @@ def _classify(label: str, value: str, f: ExtractedField, key: Optional[str] = No
         if not f.valid:
             f.warnings.append("A Bangladesh mobile number has 11 digits starting with 01; check this value.")
         return
+    if kind in ("words", "text"):
+        return  # checked elsewhere (amount in words) or free text: never forced into a number
+    if kind == "percent":
+        m = re.fullmatch(r"\s*(\d{1,2}(?:\.\d+)?)\s*(?:%|percent|শতাংশ)?\s*(?:p\.?a\.?)?\s*", to_ascii_digits(value), re.I)
+        f.value_type = FieldValueType.NUMBER
+        f.normalized_value = m.group(1) if m else None
+        f.valid = m is not None and float(m.group(1)) <= 60
+        if not f.valid:
+            f.warnings.append("Expected an interest rate such as 9% or 9.5; check this value.")
+        return
     if kind == "date" or _DATE_LABEL.search(label) or _DATE.match(to_ascii_digits(value)):
         f.value_type = FieldValueType.DATE
         iso, problem = parse_date(value)
@@ -165,9 +176,19 @@ KNOWN_LABELS: dict[str, list[str]] = {
     "branch": ["Branch", "শাখা"],
     "occupation": ["Occupation", "পেশা"],
     "place_of_birth": ["Place of Birth", "জন্মস্থান"],
+    "amount_in_words": ["In Words", "Amount in Words", "Taka in Words", "কথায়", "টাকা (কথায়)", "কথায় টাকা"],
+    "installment": ["Installment", "Instalment", "Monthly Installment", "EMI", "কিস্তি", "মাসিক কিস্তি"],
+    "interest_rate": ["Interest Rate", "Rate of Interest", "সুদের হার"],
+    "tenure": ["Tenure", "Loan Period", "Loan Tenure", "মেয়াদ", "ঋণের মেয়াদ"],
+    "loan_purpose": ["Purpose", "Purpose of Loan", "Loan Purpose", "ঋণের উদ্দেশ্য", "উদ্দেশ্য"],
+    "guarantor": ["Guarantor", "Guarantor Name", "জামিনদার", "জামিনদারের নাম"],
+    "monthly_income": ["Monthly Income", "মাসিক আয়"],
 }
 _VALUE_TYPES = {"date_of_birth": "date", "date": "date", "nid": "id", "mobile": "phone", "account_no": "number",
-                "loan_amount": "number"}
+                "loan_amount": "number", "installment": "number", "monthly_income": "number",
+                "interest_rate": "percent", "amount_in_words": "words", "tenure": "text", "loan_purpose": "text",
+                "guarantor": "text", "name": "text", "name_bn": "text", "father": "text", "mother": "text",
+                "spouse": "text", "address": "text", "occupation": "text", "branch": "text"}
 
 
 def _norm_label(s: str) -> str:

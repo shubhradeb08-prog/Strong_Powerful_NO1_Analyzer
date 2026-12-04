@@ -40,6 +40,7 @@ def main() -> None:
         "--hidden-import", "easyocr",
         "--collect-all", "torchvision",  # its compiled ops (_C) are loaded at runtime
         "--hidden-import", "multipart",
+        "--hidden-import", "openpyxl",
         "--hidden-import", "python_multipart",
         "--exclude-module", "tkinter",
         "--exclude-module", "matplotlib",

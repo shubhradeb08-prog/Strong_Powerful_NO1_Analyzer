@@ -85,6 +85,20 @@ The app is also saved at `C:\DocAnalyzer\build\windows\x64\runner\Release\doc_an
 - If a line is still wrong, click **Adjust image**: change brightness, contrast, black and white points, mid-tones, saturation, hue, sharpness, noise removal and resolution, or pick a preset (Faded photocopy, Blurry photo, Dark photo, Black and white). Hold **Hold to compare** to see the original. **Apply and re-read** reads the page again; the earlier result stays in the history.
 - **Export** (download icon): Word, searchable PDF, TXT, CSV or JSON.
 
+## Loan tools
+
+Open **Loan tools** in the side menu.
+
+1. Tick the documents of one loan file (for example the NID card photo and the loan application) and pick a template: *National ID card*, *Loan application*, *Loan sanction letter* or *Complete loan file*. You can make your own template with the **+** button (tick the fields it needs, or add a label exactly as your bank prints it).
+2. The check shows every field as **Found**, **Check** (low confidence or failed a check), **Different** (for example the name on the NID differs from the application), **Missing**, or *Not found* for optional fields. Click the file name to open the page it came from.
+3. **Amount in words**: wherever a document writes the amount in words ("One Lakh Twenty Five Thousand Taka Only" or "এক লক্ষ পঁচিশ হাজার টাকা মাত্র"), it is read back as a number and compared with the figures.
+4. **Fill bank format (Word / Excel)**: choose your bank's own .docx or .xlsx form. The app fills
+   - placeholders such as `{{name}}`, `{{father}}`, `{{nid}}`, `{{loan_amount}}`, `{{amount_in_words_bn}}`, `{{today}}` (a label also works, for example `{{পিতা}}`), and
+   - printed labels with an empty space after them ("Mobile: ________", or a table/sheet cell "Name" with an empty cell to its right).
+   Nothing already written in the form is replaced, and your form itself is not changed: you review the list of filled places and save a new copy. If the words and figures of the amount disagree, amount-in-words places are left empty on purpose. Use **Sample formats** to see an example. Old .doc/.xls files must first be saved as .docx/.xlsx; pictures inside Excel forms are not kept (Word forms keep them).
+5. **Export to Excel**: one workbook with a row per document, a sheet of everything to check, and the amount-in-words results.
+6. **Amount to words**: type any amount to get the words in English and Bengali (lakh/crore system), ready to copy.
+
 ## Optional: Gemini second opinion (no card needed)
 
 1. Sign in at https://aistudio.google.com/apikey with a Google account and click **Create API key**.

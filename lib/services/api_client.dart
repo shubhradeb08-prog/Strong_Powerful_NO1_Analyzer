@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../models/document_result.dart';
+import '../models/loan.dart';
 
 class ApiException implements Exception {
   final int? status;
@@ -153,6 +154,76 @@ class ApiClient {
       throw ApiException(msg, status: r.statusCode);
     }
     return r.bodyBytes;
+  }
+
+  // ---- loan and bank tools ----
+  Future<Uint8List> _bytes(Future<http.Response> f, String what) async {
+    final http.Response r;
+    try {
+      r = await f.timeout(const Duration(minutes: 3));
+    } on TimeoutException {
+      throw ApiException('$what took too long.');
+    } on Exception {
+      throw ApiException('Cannot reach the analysis service at $baseUrl. Is it running?');
+    }
+    if (r.statusCode >= 400) {
+      String msg = '$what failed (code ${r.statusCode}).';
+      try {
+        final d = jsonDecode(utf8.decode(r.bodyBytes))['detail'];
+        msg = d is Map ? (d['message'] ?? msg).toString() : d.toString();
+      } catch (_) {}
+      throw ApiException(msg, status: r.statusCode);
+    }
+    return r.bodyBytes;
+  }
+
+  Map<String, String> get _jsonHeaders => {'Content-Type': 'application/json'};
+
+  Future<LoanTemplates> loanTemplates() async =>
+      LoanTemplates.fromJson(await _json(_http.get(_u('/loan/templates'))) as Map<String, dynamic>);
+
+  Future<LoanTemplate> createLoanTemplate(String name, List<LoanTemplateField> fields) async =>
+      LoanTemplate.fromJson(await _json(_http.post(_u('/loan/templates'),
+          headers: _jsonHeaders,
+          body: jsonEncode({'name': name, 'fields': [for (final f in fields) f.toJson()]}))) as Map<String, dynamic>);
+
+  Future<void> deleteLoanTemplate(String id) => _json(_http.delete(_u('/loan/templates/$id')));
+
+  Future<LoanCheck> loanCheck(List<String> docIds, String templateId) async =>
+      LoanCheck.fromJson(await _json(_http.post(_u('/loan/check'),
+          headers: _jsonHeaders,
+          body: jsonEncode({'document_ids': docIds, 'template_id': templateId}))) as Map<String, dynamic>);
+
+  /// Amount in figures -> words in English and Bengali.
+  Future<Map<String, dynamic>> amountWords(String amount) async =>
+      (await _json(_http.get(_u('/loan/words', {'amount': amount})))) as Map<String, dynamic>;
+
+  Future<Uint8List> loanBatchExcel(List<String> docIds, String templateId) => _bytes(
+      _http.post(_u('/loan/batch.xlsx'),
+          headers: _jsonHeaders, body: jsonEncode({'document_ids': docIds, 'template_id': templateId})),
+      'Excel export');
+
+  Future<Uint8List> sampleFormat(String kind) => _bytes(_http.get(_u('/loan/sample-format/$kind')), 'Download');
+
+  /// Fills the bank's own Word/Excel format with values from [docIds]. The format is not stored by the service.
+  Future<FillResult> fillFormat(String filename, List<int> bytes, List<String> docIds, String templateId) async {
+    final req = http.MultipartRequest('POST', _u('/loan/fill'))
+      ..fields['document_ids'] = docIds.join(',')
+      ..fields['template_id'] = templateId
+      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+    final r = await _bytes(_http.send(req).then(http.Response.fromStream), 'Filling the format');
+    final j = jsonDecode(utf8.decode(r)) as Map<String, dynamic>;
+    final rep = j['report'] as Map<String, dynamic>;
+    List<Map<String, dynamic>> maps(Object? v) => [for (final x in (v as List? ?? const [])) (x as Map).cast<String, dynamic>()];
+    return FillResult(
+      j['kind'].toString(),
+      j['mime'].toString(),
+      base64Decode(j['file_base64'] as String),
+      maps(rep['filled']),
+      maps(rep['no_value']),
+      [for (final x in (rep['unknown_placeholders'] as List? ?? const [])) x.toString()],
+      [for (final x in (rep['warnings'] as List? ?? const [])) x.toString()],
+    );
   }
 
   Future<void> cleanup(String docId) => _json(_http.post(_u('/documents/$docId/cleanup')));

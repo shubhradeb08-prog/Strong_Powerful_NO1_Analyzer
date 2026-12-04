@@ -87,6 +87,11 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
             raise HTTPException(404, "result not ready or document not found")
         return res
 
+    from ..loan.check import TemplateStore
+    from .loan_routes import register as register_loan_routes
+
+    register_loan_routes(app, TemplateStore(settings.data_dir / "_templates"), _doc)
+
     @app.get("/health")
     def health():
         return {"status": "ok", "providers_configured": sum(1 for p in registry.describe() if p["configured"])}

@@ -58,6 +58,16 @@ try:
     text = urllib.request.urlopen(f"http://127.0.0.1:{PORT}/documents/{doc['document_id']}/export/txt", timeout=30).read()
     print("file name:", res["filename"].encode("unicode_escape").decode(), "review:", review.status,
           "text:", text.decode("utf-8").strip().splitlines()[-1:])
+    # Loan tools need openpyxl and python-docx inside the packaged service.
+    xreq = urllib.request.Request(f"http://127.0.0.1:{PORT}/loan/batch.xlsx", json.dumps(
+        {"document_ids": [doc["document_id"]], "template_id": "loan_application"}).encode(),
+        {"Content-Type": "application/json"})
+    xlsx = urllib.request.urlopen(xreq, timeout=60).read()
+    sample = urllib.request.urlopen(f"http://127.0.0.1:{PORT}/loan/sample-format/docx", timeout=30).read()
+    words = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/loan/words?amount=125000", timeout=10))
+    print("loan tools: excel", len(xlsx), "bytes, sample", len(sample), "bytes, words:", words["words_en"])
+    if xlsx[:2] != b"PK" or sample[:2] != b"PK" or words["words_en"] != "One Lakh Twenty Five Thousand Taka Only":
+        sys.exit("loan tools are not working in the packaged service")
     print("smoke test passed")
 finally:
     proc.kill()
