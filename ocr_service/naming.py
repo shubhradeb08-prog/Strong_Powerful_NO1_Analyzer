@@ -230,6 +230,8 @@ def suggest_name(res: DocumentResult, categories: list[dict]) -> dict:
     if reg and not ref and any(_REG_CIRC.search(to_ascii_digits(ln)) for ln in lines[:8]):
         ref, reg = f"{reg['short']} {reg['ref']}", None  # the regulator's own circular: its number is the reference
         date = date or None
+    if reg and not ref_date and date and date == reg["date"]:
+        date = None  # that date belongs to the regulator's circular, not to this one
 
     if circ_words or (ref and subj):
         kind = "circular"
@@ -258,6 +260,8 @@ def suggest_name(res: DocumentResult, categories: list[dict]) -> dict:
             why.append(f'Reference (স্মারক/সূত্র) read as "{ref}".')
         if date:
             why.append(f"Issue date read as {date}.")
+        else:
+            why.append("The issue date could not be read clearly; add it if you need it.")
         if reg:
             why.append(f"Refers to {reg['regulator']} {reg['ref']}" + (f" dated {reg['date']}." if reg["date"] else "."))
         sure = "strong" if (topic and ref and date) else "possible"
