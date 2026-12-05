@@ -74,9 +74,13 @@ class ApiClient {
     return jsonDecode(body);
   }
 
+  /// Version reported by the analysis service at the last health check ("dev" when run from source).
+  String? serviceVersion;
+
   Future<bool> health() async {
     try {
       final j = await _json(_http.get(_u('/health')));
+      serviceVersion = j['version']?.toString();
       return j['status'] == 'ok';
     } on ApiException {
       return false;

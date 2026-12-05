@@ -164,9 +164,12 @@ class ExtractedField {
   final String? key;
   final String? suggestion, suggestionReason;
   final bool humanVerified;
+
+  /// The text box (region) the value was read from.
+  final String? valueRegionId;
   ExtractedField(this.id, this.label, this.valueType, this.value, this.normalizedValue, this.valid,
       this.pageIndex, this.tier, this.warnings,
-      [this.key, this.suggestion, this.suggestionReason, this.humanVerified = false]);
+      [this.key, this.suggestion, this.suggestionReason, this.humanVerified = false, this.valueRegionId]);
   factory ExtractedField.fromJson(Map<String, dynamic> j) => ExtractedField(
         _s(j['id']),
         _s(j['label']),
@@ -181,6 +184,7 @@ class ExtractedField {
         (j['suggestion'] as Map?)?['value'] as String?,
         (j['suggestion'] as Map?)?['reason'] as String?,
         j['human_verified'] == true,
+        j['value_region_id'] as String?,
       );
 }
 
@@ -197,10 +201,18 @@ class DocumentResult {
   /// The uploaded name, once the person accepted a new one.
   final String? renamedFrom;
 
+  /// Version of the analyzer that read it (null for versions before 0.1.17).
+  final String? readBy;
+
+  /// True when the suggestions were brought up to date on opening (the text itself was not read again).
+  final bool fieldsRefreshed;
+
   DocumentResult({
     required this.documentId,
     required this.filename,
     this.renamedFrom,
+    this.readBy,
+    this.fieldsRefreshed = false,
     required this.mediaType,
     required this.status,
     required this.pageCount,
@@ -217,6 +229,8 @@ class DocumentResult {
         documentId: _s(j['document_id']),
         filename: _s(j['filename']),
         renamedFrom: j['renamed_from'] as String?,
+        readBy: (j['metadata'] as Map?)?['analyzer_version']?.toString(),
+        fieldsRefreshed: (j['metadata'] as Map?)?['fields_refreshed'] == true,
         mediaType: _s(j['media_type']),
         status: _s(j['status']),
         pageCount: (j['page_count'] as int?) ?? 0,
@@ -231,6 +245,10 @@ class DocumentResult {
 
   bool get isWord => mediaType.endsWith('wordprocessingml.document');
   List<Region> get allRegions => [for (final p in pages) ...p.regions];
+
+  /// Fields with a suggested correction that a person has not decided on yet.
+  List<ExtractedField> get openSuggestions =>
+      fields.where((f) => f.suggestion != null && !f.humanVerified && f.suggestion != f.value).toList();
 }
 
 class Job {

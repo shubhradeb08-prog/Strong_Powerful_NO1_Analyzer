@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'api_client.dart';
 import 'service_launcher.dart';
+import 'updates.dart';
 
 /// Builds a short text the user can paste to get help. It holds versions, folders,
 /// reader status and the end of the service log: no document text and no keys
@@ -10,6 +11,7 @@ import 'service_launcher.dart';
 Future<String> buildProblemReport(ApiClient api, ServiceLauncher? launcher) async {
   final b = StringBuffer()
     ..writeln('Document Analyzer problem report (${DateTime.now().toIso8601String()})')
+    ..writeln('App version: $appVersion, service version: ${api.serviceVersion ?? 'unknown'}')
     ..writeln('App OS: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}')
     ..writeln('Service address: ${api.baseUrl}');
   if (launcher != null) {

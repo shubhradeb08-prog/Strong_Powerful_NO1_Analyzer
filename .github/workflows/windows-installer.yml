@@ -67,6 +67,12 @@ jobs:
           }
           Get-ChildItem tessbest | Format-Table Name, Length
 
+      - name: Stamp the release number into the service
+        shell: pwsh
+        run: |
+          (Get-Content ocr_service/version.py) -replace 'VERSION = "dev"', "VERSION = `"$env:APP_VERSION`"" | Set-Content -Encoding utf8 ocr_service/version.py
+          Select-String -Path ocr_service/version.py -Pattern '^VERSION'
+
       - name: Package the analysis service
         run: python packaging/build_service.py --models models --tesseract "C:\Program Files\Tesseract-OCR" --tessdata tessbest
 
@@ -81,7 +87,7 @@ jobs:
       - name: Build the Windows app
         run: |
           flutter pub get
-          flutter build windows --release --build-name=${{ env.APP_VERSION }}
+          flutter build windows --release --build-name=${{ env.APP_VERSION }} --dart-define=APP_VERSION=${{ env.APP_VERSION }}
 
       - name: Put the app and the service together
         shell: pwsh

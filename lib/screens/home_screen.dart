@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../providers/app_state.dart';
 import '../services/api_client.dart';
+import '../services/updates.dart';
 import '../theme/app_theme.dart';
 import 'batch_dialog.dart';
 import 'dashboard_page.dart';
@@ -204,6 +206,8 @@ class _HomeScreenState extends State<HomeScreen> {
             const VerticalDivider(width: 1),
             Expanded(
               child: Column(children: [
+                if (s.update?.isNewer == true && !s.updateDismissed)
+                  UpdateBanner(info: s.update!, onDismiss: () => setState(() => s.updateDismissed = true)),
                 _TopBar(
                   controller: _search,
                   online: s.serviceOnline == true,
@@ -332,5 +336,55 @@ class _TopBar extends StatelessWidget {
         ),
       ]),
     );
+  }
+}
+
+/// "A newer version is ready" strip at the top of the main window.
+class UpdateBanner extends StatelessWidget {
+  const UpdateBanner({super.key, required this.info, required this.onDismiss});
+  final UpdateInfo info;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Material(
+      key: const Key('updateBanner'),
+      color: t.colorScheme.tertiaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 12, 8),
+        child: Row(children: [
+          Icon(Icons.system_update_alt_rounded, color: t.colorScheme.onTertiaryContainer),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Version ${info.latest} is ready (you have $appVersion). Install it, then open each document '
+              'and press "Read again" to get the newest corrections.',
+              style: TextStyle(color: t.colorScheme.onTertiaryContainer),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            onPressed: () => downloadUpdate(context, info),
+            icon: const Icon(Icons.download_rounded),
+            label: const Text('Download update'),
+          ),
+          IconButton(tooltip: 'Not now', onPressed: onDismiss, icon: const Icon(Icons.close)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Opens the installer download (or the release page) in the browser; copies the link if that fails.
+Future<void> downloadUpdate(BuildContext context, UpdateInfo info) async {
+  final url = info.installerUrl ?? info.pageUrl;
+  final messenger = ScaffoldMessenger.of(context);
+  if (await openInBrowser(url)) {
+    messenger.showSnackBar(const SnackBar(
+        content: Text('Downloading in your browser. Close this app, then run the downloaded Setup file.')));
+  } else {
+    await Clipboard.setData(ClipboardData(text: url));
+    messenger.showSnackBar(const SnackBar(content: Text('Download link copied. Paste it into your browser.')));
   }
 }

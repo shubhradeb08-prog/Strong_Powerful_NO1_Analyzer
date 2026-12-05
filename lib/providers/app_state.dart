@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/document_result.dart';
 import '../services/api_client.dart';
 import '../services/service_launcher.dart';
+import '../services/updates.dart';
 
 class DocSummary {
   final String documentId, filename, status, mediaType;
@@ -128,7 +129,22 @@ class AppState extends ChangeNotifier {
   ProviderInfo? get localOcr => providers.where((p) => !p.isCloud && p.configured).firstOrNull;
   List<ProviderInfo> get cloudReady => providers.where((p) => p.isCloud && p.configured).toList();
 
+  /// Newest release on GitHub, once checked; null when offline or not checked yet.
+  UpdateInfo? update;
+  bool updateDismissed = false;
+  bool _updateAsked = false;
+
+  Future<UpdateInfo?> checkUpdates() async {
+    update = await checkForUpdate();
+    notifyListeners();
+    return update;
+  }
+
   Future<void> refresh() async {
+    if (!_updateAsked) {
+      _updateAsked = true;
+      checkUpdates();
+    }
     serviceOnline = await api.health();
     final l = launcher;
     if (serviceOnline != true && l != null && l.available) {

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import '../services/api_client.dart';
 import '../services/problem_report.dart';
+import '../services/updates.dart';
+import 'home_screen.dart' show downloadUpdate;
 import '../widgets/gemini_key_card.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -85,6 +87,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 12),
         if (s.serviceOnline == true) GeminiKeyCard(state: s),
         const Divider(height: 32),
+        _VersionTile(state: s),
         ListTile(
           leading: const Icon(Icons.bug_report_outlined),
           title: const Text('Copy problem report'),
@@ -98,6 +101,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
           subtitle: const Text('Removes originals, page images and results from the service storage.'),
           onTap: _deleteAll,
         ),
+      ]),
+    );
+  }
+}
+
+class _VersionTile extends StatefulWidget {
+  const _VersionTile({required this.state});
+  final AppState state;
+  @override
+  State<_VersionTile> createState() => _VersionTileState();
+}
+
+class _VersionTileState extends State<_VersionTile> {
+  bool _checking = false;
+
+  Future<void> _check() async {
+    setState(() => _checking = true);
+    final u = await widget.state.checkUpdates();
+    if (!mounted) return;
+    setState(() => _checking = false);
+    final m = ScaffoldMessenger.of(context);
+    if (u == null) {
+      m.showSnackBar(const SnackBar(content: Text('Could not reach GitHub to check. Is the internet on?')));
+    } else if (!u.isNewer) {
+      m.showSnackBar(SnackBar(content: Text('You have the newest version ($appVersion).')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.state.update;
+    final svc = widget.state.api.serviceVersion;
+    return ListTile(
+      key: const Key('versionTile'),
+      leading: const Icon(Icons.verified_outlined),
+      title: Text('Version $appVersion'),
+      subtitle: Text([
+        'Analysis service: ${svc ?? 'not connected'}.',
+        if (u != null) u.isNewer ? 'Newer version ${u.latest} is ready.' : 'This is the newest version.',
+      ].join(' ')),
+      trailing: Wrap(spacing: 8, children: [
+        if (u?.isNewer == true)
+          FilledButton.icon(
+              onPressed: () => downloadUpdate(context, u),
+              icon: const Icon(Icons.download_rounded),
+              label: Text('Download ${u!.latest}')),
+        OutlinedButton(
+            onPressed: _checking ? null : _check, child: Text(_checking ? 'Checking...' : 'Check for updates')),
       ]),
     );
   }

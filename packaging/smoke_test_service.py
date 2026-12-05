@@ -3,6 +3,7 @@
     python packaging/smoke_test_service.py dist/doc_analyzer_service/doc_analyzer_service[.exe]
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -30,6 +31,9 @@ try:
         sys.exit("local OCR is not ready in the packaged service")
     health = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=10))
     print("Bengali second reader (Tesseract):", health.get("bengali_second_reader"))
+    print("Service version:", health.get("version"))
+    if os.environ.get("APP_VERSION") and health.get("version") != os.environ["APP_VERSION"]:
+        sys.exit(f"service reports version {health.get('version')}, expected {os.environ['APP_VERSION']}")
     if "--expect-tesseract" in sys.argv and not health.get("bengali_second_reader"):
         sys.exit("the bundled Tesseract Bengali reader is not found by the packaged service")
     # Read a small page whose file name is Bengali: catches text-encoding problems on Windows.

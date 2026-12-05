@@ -24,7 +24,8 @@ from ..domain.confidence import rank_for_review
 from ..export.basic import to_csv, to_json, to_txt
 from ..export.rich import ExportError, to_docx, to_searchable_pdf
 from ..jobs import JobManager
-from ..pipeline import Pipeline, sha256
+from ..pipeline import Pipeline, refresh_fields, sha256
+from ..version import VERSION
 from ..providers.registry import ConsentError, ProviderRegistry, build_default_registry, check_upload_consent
 from ..storage import Storage, StorageError, new_id, safe_display_name
 from ..validation import ValidationError, validate_upload
@@ -67,7 +68,7 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         yield
         jobs.shutdown()
 
-    app = FastAPI(title="Document Analyzer / Extractor service", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Document Analyzer / Extractor service", version=VERSION, lifespan=lifespan)
     app.state.settings = settings
 
     from fastapi import Request
@@ -98,6 +99,10 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
             raise HTTPException(400, "invalid document id")
         if res is None:
             raise HTTPException(404, "result not ready or document not found")
+        try:
+            refresh_fields(res)  # read by an older version: newer suggestions, in memory until something is saved
+        except Exception as e:  # the stored result stays usable as it was
+            log.warning("field refresh failed: %s", type(e).__name__)
         return res
 
     from ..loan.check import TemplateStore
@@ -109,7 +114,7 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
     def health():
         from ..providers import tesseract_lines
 
-        return {"status": "ok", "providers_configured": sum(1 for p in registry.describe() if p["configured"]),
+        return {"status": "ok", "version": VERSION, "providers_configured": sum(1 for p in registry.describe() if p["configured"]),
                 "bengali_second_reader": tesseract_lines.available()}
 
     @app.get("/providers")

@@ -137,3 +137,22 @@ def test_common_letter_mixups_and_a_more_confident_number_reading():
     s = suggest_number("1234567890", 0.47, cands, "nid")
     assert s.value == "1234567899" and "1 digit" in s.reason  # 9999999999 differs too much to be a misread digit
     assert suggest_number("1234567890", 0.8, cands[:1], "nid") is None  # not more confident
+
+
+def test_documents_read_by_an_older_version_get_the_newer_suggestions_on_opening(settings):
+    from ocr_service.version import FIELDS_VERSION, VERSION
+
+    app = create_app(settings, registry=ProviderRegistry())
+    with TestClient(app) as c:
+        d = _doc("e" * 32, "card.png", CARD)  # fields as an old version found them: no layout, no suggestions
+        mine = next(f for f in d.fields if f.key == "father")
+        mine.value, mine.human_verified = "মোঃ আব্দুল মালেক (checked)", True
+        app.state.storage.save_result(d)
+        doc = c.get("/documents/" + "e" * 32 + "/result").json()
+        f = {x["key"]: x for x in doc["fields"] if x["key"]}
+        assert f["name_bn"]["suggestion"]["value"] == "করিম হাসান"
+        assert f["mother"]["value"] == "রহিমা বেগম"  # found by the card layout, added on opening
+        assert f["father"]["value"] == "মোঃ আব্দুল মালেক (checked)" and f["father"]["human_verified"]
+        assert doc["metadata"]["fields_version"] == FIELDS_VERSION and doc["metadata"]["fields_refreshed"]
+        assert app.state.storage.load_result("e" * 32).metadata.get("fields_version") is None  # nothing saved
+        assert c.get("/health").json()["version"] == VERSION

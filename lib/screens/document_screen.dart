@@ -124,6 +124,36 @@ class _DocumentScreenState extends State<DocumentScreen> {
     }
   }
 
+  /// Reads the stored original again with this version (local readers only; nothing is uploaded).
+  Future<void> _readAgain() async {
+    try {
+      final job = await widget.api.reprocess(widget.documentId);
+      if (!mounted) return;
+      await watchJobDialog(context, widget.api, widget.documentId, job, title: _doc!.filename);
+      await _load();
+      final n = _doc?.openSuggestions.length ?? 0;
+      _snack('Read again with version ${widget.api.serviceVersion ?? ''}. '
+          '${n == 0 ? 'No corrections to suggest.' : '$n suggested correction(s) under "To check".'} '
+          'The earlier result is kept in the history.');
+    } on ApiException catch (e) {
+      _snack(e.message);
+    }
+  }
+
+  Future<void> _useAll(List<ExtractedField> fields) async {
+    var done = 0;
+    try {
+      for (final f in fields) {
+        await widget.api.setFieldValue(widget.documentId, f.id);
+        done++;
+      }
+      _snack('$done suggested correction(s) used. Check them against the card.');
+    } on ApiException catch (e) {
+      _snack(e.message);
+    }
+    await _load();
+  }
+
   Future<void> _export(ExportFormat f) async {
     try {
       final where = await exportDocument(widget.api, widget.documentId, _doc!.filename, f);
@@ -234,6 +264,12 @@ class _DocumentScreenState extends State<DocumentScreen> {
                 onPressed: _adjust,
                 icon: const Icon(Icons.tune),
                 label: const Text('Adjust image')),
+          if (d.pages.any((p) => p.hasImage))
+            TextButton.icon(
+                key: const Key('readAgainButton'),
+                onPressed: _readAgain,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Read again')),
           if (canCloud)
             TextButton.icon(onPressed: _cloudCheck, icon: const Icon(Icons.cloud_sync_outlined),
                 label: const Text('Cloud check')),
@@ -262,8 +298,14 @@ class _DocumentScreenState extends State<DocumentScreen> {
           onSelect: _select,
           onSave: _save,
           onSetField: _setField,
+          onUseAll: _useAll,
         );
         final viewer = _viewer(d);
+        final svc = widget.api.serviceVersion;
+        final old = !d.isWord && d.pages.any((p) => p.hasImage) && svc != null && d.readBy != svc;
+        final oldBanner = old
+            ? _OldReadBanner(readBy: d.readBy, now: svc, refreshed: d.fieldsRefreshed, onReadAgain: _readAgain)
+            : null;
         final banner = _name != null && !_nameDismissed && d.renamedFrom == null
             ? _NameBanner(
                 suggestion: _name!,
@@ -287,7 +329,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
             ]),
           );
         }
-        return banner == null ? body : Column(children: [banner, Expanded(child: body)]);
+        return Column(children: [?oldBanner, ?banner, Expanded(child: body)]);
       }),
     );
   }
@@ -339,6 +381,10 @@ class _DocumentScreenState extends State<DocumentScreen> {
                   selectedId: _selected?.id,
                   onSelect: _select,
                   showBoxes: _boxes,
+                  suggestions: {
+                    for (final f in d.openSuggestions)
+                      if (f.valueRegionId != null) f.valueRegionId!: f.suggestion!,
+                  },
                 )
               : _TextOnlyPage(page: page, onSelect: _select, selectedId: _selected?.id),
         ),
@@ -395,8 +441,9 @@ class _TextOnlyPage extends StatelessWidget {
 
 class _SidePanel extends StatelessWidget {
   const _SidePanel({required this.doc, required this.selected, required this.onSelect, required this.onSave,
-      required this.onSetField});
+      required this.onSetField, required this.onUseAll});
   final Future<void> Function(ExtractedField, String?) onSetField;
+  final Future<void> Function(List<ExtractedField>) onUseAll;
   final DocumentResult doc;
   final Region? selected;
   final ValueChanged<Region> onSelect;
@@ -407,8 +454,12 @@ class _SidePanel extends StatelessWidget {
     final review = doc.allRegions.where((r) => r.needsReview && r.type != 'image').toList()
       ..sort((a, b) => (a.reviewRank ?? 1 << 30).compareTo(b.reviewRank ?? 1 << 30));
     final issues = [...doc.errors, ...doc.warnings, for (final p in doc.pages) ...p.issues];
+    final open = doc.openSuggestions;
+    final byRegion = {for (final f in open) if (f.valueRegionId != null) f.valueRegionId!: f};
+    final selField = selected == null ? null : byRegion[selected!.id];
     return DefaultTabController(
       length: 5,
+      initialIndex: 1,
       child: Column(children: [
         TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
           const Tab(text: 'Selected'),
@@ -424,8 +475,24 @@ class _SidePanel extends StatelessWidget {
                     padding: EdgeInsets.all(24),
                     child: Text('Tap a box on the page, or pick an item under "To check".', textAlign: TextAlign.center),
                   ))
-                : RegionPanel(region: selected!, onSave: (t) => onSave(selected!, t)),
-            _RegionList(regions: review, onSelect: onSelect, empty: 'Nothing left to check.'),
+                : Column(children: [
+                    if (selField != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                        child: _SuggestionRow(field: selField, onUse: () => onSetField(selField, null)),
+                      ),
+                    Expanded(child: RegionPanel(key: ValueKey(selected!.id), region: selected!,
+                        onSave: (t) => onSave(selected!, t))),
+                  ]),
+            _RegionList(
+              regions: review,
+              onSelect: onSelect,
+              empty: 'Nothing left to check.',
+              suggestions: byRegion,
+              onUse: (f) => onSetField(f, null),
+              header: open.isEmpty ? null : _SuggestionsCard(fields: open, onUse: (f) => onSetField(f, null),
+                  onUseAll: () => onUseAll(open)),
+            ),
             _FullText(doc: doc, onSelect: onSelect),
             _Fields(fields: doc.fields, onSet: onSetField),
             _Issues(issues: issues, doc: doc),
@@ -437,26 +504,108 @@ class _SidePanel extends StatelessWidget {
 }
 
 class _RegionList extends StatelessWidget {
-  const _RegionList({required this.regions, required this.onSelect, required this.empty});
+  const _RegionList({required this.regions, required this.onSelect, required this.empty,
+      this.suggestions = const {}, this.onUse, this.header});
   final List<Region> regions;
   final ValueChanged<Region> onSelect;
   final String empty;
+  final Map<String, ExtractedField> suggestions;
+  final void Function(ExtractedField)? onUse;
+  final Widget? header;
   @override
   Widget build(BuildContext context) {
-    if (regions.isEmpty) return Center(child: Text(empty));
+    if (regions.isEmpty && header == null) return Center(child: Text(empty));
+    final t = Theme.of(context);
     return ListView.separated(
-      itemCount: regions.length,
+      itemCount: regions.length + (header == null ? 0 : 1),
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (_, i) {
+        if (header != null) {
+          if (i == 0) return header!;
+          i--;
+        }
         final r = regions[i];
+        final f = suggestions[r.id];
         return ListTile(
           dense: true,
           leading: TierChip(r.tier, verified: r.humanVerified),
-          title: Text(r.text ?? '[not read]', maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: Text('Page ${r.pageIndex + 1} · ${uncertaintyLabel(r.uncertainty)}'),
+          title: f == null
+              ? Text(r.text ?? '[not read]', maxLines: 2, overflow: TextOverflow.ellipsis)
+              : Text.rich(TextSpan(children: [
+                  TextSpan(text: '${f.label}: ', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  TextSpan(text: f.suggestion, style: TextStyle(fontWeight: FontWeight.w700, color: t.colorScheme.primary)),
+                ])),
+          subtitle: Text(f == null
+              ? 'Page ${r.pageIndex + 1} · ${uncertaintyLabel(r.uncertainty)}'
+              : 'Suggested correction · read as "${r.text ?? ''}"'),
+          trailing: f == null || onUse == null
+              ? null
+              : FilledButton.tonal(key: Key('listUse-${f.id}'), onPressed: () => onUse!(f), child: const Text('Use')),
           onTap: () => onSelect(r),
         );
       },
+    );
+  }
+}
+
+/// Top of "To check": the card's fields with a suggested correction, raw reading crossed out.
+class _SuggestionsCard extends StatelessWidget {
+  const _SuggestionsCard({required this.fields, required this.onUse, required this.onUseAll});
+  final List<ExtractedField> fields;
+  final void Function(ExtractedField) onUse;
+  final VoidCallback onUseAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Container(
+      key: const Key('suggestionsCard'),
+      margin: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: t.colorScheme.secondary.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: t.colorScheme.secondary.withValues(alpha: 0.45)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.auto_fix_high_rounded, color: t.colorScheme.secondary, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Suggested corrections (${fields.length})', style: t.textTheme.titleSmall)),
+          FilledButton(key: const Key('useAllSuggestions'), onPressed: onUseAll, child: const Text('Use all')),
+        ]),
+        const SizedBox(height: 4),
+        Text('From the English name, the name list and other readings of each line. Compare with the card.',
+            style: t.textTheme.bodySmall),
+        const SizedBox(height: 6),
+        for (final f in fields) _SuggestionRow(field: f, onUse: () => onUse(f)),
+      ]),
+    );
+  }
+}
+
+class _SuggestionRow extends StatelessWidget {
+  const _SuggestionRow({required this.field, required this.onUse});
+  final ExtractedField field;
+  final VoidCallback onUse;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(field.label, style: t.textTheme.labelMedium),
+            Text(field.suggestion!, style: t.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text('read as: ${field.value ?? ''}',
+                style: t.textTheme.bodySmall?.copyWith(decoration: TextDecoration.lineThrough)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.tonal(key: Key('cardUse-${field.id}'), onPressed: onUse, child: const Text('Use')),
+      ]),
     );
   }
 }
@@ -608,6 +757,45 @@ class _Issues extends StatelessWidget {
   }
 }
 
+
+/// Shown when the document was read by an older version than the service now running.
+class _OldReadBanner extends StatelessWidget {
+  const _OldReadBanner({required this.readBy, required this.now, required this.refreshed, required this.onReadAgain});
+  final String? readBy;
+  final String now;
+  final bool refreshed;
+  final VoidCallback onReadAgain;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Material(
+      key: const Key('oldReadBanner'),
+      color: t.colorScheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Row(children: [
+          Icon(Icons.history_rounded, color: t.colorScheme.onErrorContainer),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'This was read by ${readBy == null ? 'an older version' : 'version $readBy'}; you now have $now. '
+              '${refreshed ? 'The suggestions were updated, but ' : ''}reading it again with this version gives '
+              'better results. Your corrections and the earlier result are kept.',
+              style: TextStyle(color: t.colorScheme.onErrorContainer),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+              key: const Key('bannerReadAgain'),
+              onPressed: onReadAgain,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Read again now')),
+        ]),
+      ),
+    );
+  }
+}
 
 /// "Suggested name" strip shown once after a document is read.
 class _NameBanner extends StatelessWidget {

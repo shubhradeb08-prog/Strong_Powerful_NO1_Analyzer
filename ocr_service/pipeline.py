@@ -27,6 +27,7 @@ from .domain.models import (
     JobStatus,
     Page,
     ProcessingOptions,
+    RegionType,
     Severity,
     StageTiming,
     utcnow,
@@ -45,6 +46,7 @@ from .providers.registry import ProviderRegistry, check_upload_consent
 from .providers.routing import Cancelled, run_recognition
 from .storage import Storage
 from .validation import Detected
+from .version import FIELDS_VERSION, VERSION
 
 STAGES = [
     ("register", 2),
@@ -116,6 +118,8 @@ class Pipeline:
 
             with self._stage(result, "metadata", progress, cancel):
                 result.metadata["kind"] = detected.kind
+                result.metadata["analyzer_version"] = VERSION
+                result.metadata["fields_version"] = FIELDS_VERSION
 
             with self._stage(result, "render", progress, cancel):
                 if detected.kind == "pdf":
@@ -315,3 +319,29 @@ class Pipeline:
             if vi.image is not None:
                 vi.meta.image_ref = self._save_png(doc_id, "variants", f"{vid}_{plan.purpose}.png", vi.image)
             page.variants.append(vi.meta)
+
+
+def refresh_fields(result: DocumentResult) -> bool:
+    """Finds the form fields and suggestions again with this version's rules, from the text already read.
+
+    Used when a document read by an older version is opened, so it gets the newer suggestions without being
+    read again. Fields a person has set are kept as they are. Returns True when the fields were refreshed."""
+    if result.metadata.get("fields_version") == FIELDS_VERSION or result.metadata.get("kind") == "docx":
+        return False
+    if result.status not in (JobStatus.COMPLETED, JobStatus.PARTIAL) or not result.pages:
+        return False
+    kept = {f.id: f for f in result.fields if f.human_verified}
+    fresh: list = []
+    for page in result.pages:
+        if page.is_blank:
+            continue
+        boxes = [r for r in page.regions if r.type == RegionType.CHECKBOX]
+        page_fields = extract_fields(page)
+        page_fields += refine_nid(page, page_fields)
+        fresh += page_fields + label_checkboxes(page, boxes)
+    ids = {f.id for f in fresh}
+    result.fields = [kept.get(f.id, f) for f in fresh] + [f for i, f in kept.items() if i not in ids]
+    rank_for_review(result.all_regions())
+    result.metadata["fields_version"] = FIELDS_VERSION
+    result.metadata["fields_refreshed"] = True
+    return True
