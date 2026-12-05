@@ -10,6 +10,7 @@ import '../widgets/adjust_panel.dart';
 import '../widgets/consent_dialog.dart';
 import '../widgets/page_viewer.dart';
 import '../widgets/region_panel.dart';
+import 'ai_bridge_page.dart';
 import 'process_dialog.dart';
 import 'settings_screen.dart' show copyProblemReport;
 
@@ -138,6 +139,13 @@ class _DocumentScreenState extends State<DocumentScreen> {
     } on ApiException catch (e) {
       _snack(e.message);
     }
+  }
+
+  Future<void> _askAi() async {
+    final changed = await Navigator.push<bool>(context, MaterialPageRoute(
+        builder: (_) => AiBridgePage(api: widget.api, documentId: widget.documentId, filename: _doc!.filename,
+            page: _page)));
+    if (changed == true) await _load();
   }
 
   Future<void> _useAll(List<ExtractedField> fields) async {
@@ -270,6 +278,12 @@ class _DocumentScreenState extends State<DocumentScreen> {
                 onPressed: _readAgain,
                 icon: const Icon(Icons.refresh_rounded),
                 label: const Text('Read again')),
+          if (d.pages.any((p) => p.hasImage))
+            TextButton.icon(
+                key: const Key('askAiButton'),
+                onPressed: _askAi,
+                icon: const Icon(Icons.forum_outlined),
+                label: const Text('Ask an AI')),
           if (canCloud)
             TextButton.icon(onPressed: _cloudCheck, icon: const Icon(Icons.cloud_sync_outlined),
                 label: const Text('Cloud check')),

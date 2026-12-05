@@ -190,3 +190,24 @@ The guidance is general practice; your bank's own circulars come first.
 | `flutter build windows` asks for Visual Studio | Install Visual Studio 2022 with "Desktop development with C++". |
 | Reading is slow | Normal on a PC without a graphics card: about 5 to 10 seconds per page. |
 | Delete everything stored | App, then **Settings**, then **Delete all stored documents**. Files are kept in `%LOCALAPPDATA%\DocAnalyzer\data`. |
+
+## Ask an AI (no API key needed)
+
+When a card is still misread, open it and press **Ask an AI**.
+
+1. Pick an AI: Claude, Gemini, ChatGPT, Grok or Perplexity. Use your own account on that site.
+2. Press **Open**, then **Copy picture** and paste it in the AI chat (Ctrl+V), then **Copy prompt**, paste it and send.
+   If the picture does not copy, use **Save picture** and add the file in the chat.
+3. Copy the AI's whole answer and paste it into the app, then press **Add answer**.
+4. If items say "Needs a second AI" or "Answers disagree", pick another AI and repeat.
+
+The app compares every answer field by field with the others and with its own reading. A value gains points
+for each AI that gives it, for matching the app's reading or suggestion, for passing the ID-number and date
+checks, and (Bengali name) for matching the English name. Nothing is saved until you tick the items and press
+**Use these values**; the earlier reading stays in the history. The app itself sends nothing to any AI.
+
+## Version and updates
+
+Settings shows the app and service version and a **Check for updates** button. When a newer installer is
+released, a strip at the top offers **Download update**. Documents read by an older version show a
+**Read again now** button, because the newer reading rules only fully apply when the card is read again.

@@ -24,6 +24,7 @@ from ..domain.confidence import rank_for_review
 from ..export.basic import to_csv, to_json, to_txt
 from ..export.rich import ExportError, to_docx, to_searchable_pdf
 from ..jobs import JobManager
+from ..forms.apply import apply_field_value
 from ..pipeline import Pipeline, refresh_fields, sha256
 from ..version import VERSION
 from ..providers.registry import ConsentError, ProviderRegistry, build_default_registry, check_upload_consent
@@ -109,6 +110,10 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
     from .loan_routes import register as register_loan_routes
 
     register_loan_routes(app, TemplateStore(settings.data_dir / "_templates"), _doc)
+
+    from .ai_bridge_routes import register as register_ai_bridge
+
+    register_ai_bridge(app, _doc, storage)
 
     @app.get("/health")
     def health():
@@ -308,29 +313,7 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         new = " ".join((body.value or "").split())[:300] or (f.suggestion.value if f.suggestion else "")
         if not new:
             raise HTTPException(400, "give a value; this field has no suggestion")
-        old_value = f.value
-        region = next((r for r in res.all_regions() if r.id == f.value_region_id), None)
-        if region is not None:
-            if f.label_region_id == f.value_region_id and old_value and region.text and \
-                    not region.text.strip().startswith(f.label):
-                new_text = f"{f.label}: {new}"  # the label itself was misread (found by card layout)
-            elif old_value and region.text and old_value in region.text:
-                new_text = region.text.replace(old_value, new, 1)
-            else:
-                new_text = new
-            res.corrections.append(Correction(region_id=region.id, previous_text=region.text, new_text=new_text,
-                                              note=f"Field {f.label}"))
-            region.text = new_text
-            region.human_verified = True
-            region.uncertainty = UncertaintyKind.NONE
-            region.tier = ConfidenceTier.HIGH
-            region.warnings.append("Text set by human correction.")
-        f.value = new
-        f.suggestion = None
-        f.human_verified = True
-        f.tier = ConfidenceTier.HIGH
-        f.warnings = [w for w in f.warnings if not w.startswith("Suggested spelling")]
-        f.warnings.append(f'Set by you (was "{old_value}").' if old_value else "Set by you.")
+        apply_field_value(res, f, new)
         storage.save_result(res)
         return {"ok": True, "field": f.model_dump()}
 

@@ -78,9 +78,14 @@ class _BoxPainter extends CustomPainter {
       maxLines: 1,
       ellipsis: '…',
     )..layout(maxWidth: size.width);
-    var top = box.top - tp.height - 4;
-    if (top < 0) top = box.bottom + 2;
-    final left = box.left.clamp(0.0, (size.width - tp.width - 8).clamp(0.0, size.width));
+    // beside the box when there is room, so the printed text stays visible; else above it
+    var left = box.right + 6;
+    var top = box.center.dy - tp.height / 2 - 1;
+    if (left + tp.width + 8 > size.width) {
+      left = box.left.clamp(0.0, (size.width - tp.width - 8).clamp(0.0, size.width));
+      top = box.top - tp.height - 4;
+      if (top < 0) top = box.bottom + 2;
+    }
     final bg = RRect.fromRectAndRadius(Rect.fromLTWH(left, top, tp.width + 8, tp.height + 2), const Radius.circular(4));
     canvas.drawRRect(bg, Paint()..color = _labelColor.withValues(alpha: 0.92));
     tp.paint(canvas, Offset(left + 4, top + 1));

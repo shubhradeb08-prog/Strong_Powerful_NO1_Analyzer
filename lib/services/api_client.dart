@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../models/ai_bridge.dart';
 import '../models/document_result.dart';
 import '../models/loan.dart';
 import '../models/vault.dart';
@@ -179,6 +180,28 @@ class ApiClient {
     }
     return r.bodyBytes;
   }
+
+  // ---- AI bridge (no keys: the person takes the picture and prompt to an AI site) ----
+  Future<AiBridge> aiBridge(String docId, String ai) async => AiBridge.fromJson(
+      (await _json(_http.get(_u('/documents/$docId/ai-bridge', {'ai': ai})))) as Map<String, dynamic>);
+
+  Future<AiBridge> addAiAnswer(String docId, String ai, String text, AiBridge prev) async => AiBridge.fromJson(
+      (await _json(_http.post(_u('/documents/$docId/ai-bridge/answers'),
+          headers: {'Content-Type': 'application/json'}, body: jsonEncode({'ai': ai, 'text': text})))) as Map<String, dynamic>,
+      prev: prev);
+
+  Future<AiBridge> removeAiAnswer(String docId, String answerId, AiBridge prev) async => AiBridge.fromJson(
+      (await _json(_http.delete(_u('/documents/$docId/ai-bridge/answers/$answerId')))) as Map<String, dynamic>,
+      prev: prev);
+
+  Future<(List<String>, AiBridge)> acceptAiValues(String docId, Map<String, String> values, AiBridge prev) async {
+    final j = (await _json(_http.post(_u('/documents/$docId/ai-bridge/accept'),
+        headers: {'Content-Type': 'application/json'}, body: jsonEncode({'values': values})))) as Map<String, dynamic>;
+    return ([for (final k in (j['updated'] as List? ?? const [])) k.toString()], AiBridge.fromJson(j, prev: prev));
+  }
+
+  Future<Uint8List> pageImage(String docId, int page) =>
+      _bytes(_http.get(Uri.parse(pageImageUrl(docId, page))), 'Picture');
 
   // ---- loan and bank tools ----
   Future<Uint8List> _bytes(Future<http.Response> f, String what) async {
