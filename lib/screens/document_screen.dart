@@ -154,17 +154,26 @@ class _DocumentScreenState extends State<DocumentScreen> {
     }
   }
 
-  Future<void> _useAll(List<ExtractedField> fields) async {
+  Future<void> _useAll(List<ExtractedField> fields, List<Region> lines) async {
     var done = 0;
-    try {
-      for (final f in fields) {
+    String? problem;
+    for (final r in lines) {
+      try {
+        await widget.api.correct(widget.documentId, r.id, r.suggestion);
+        done++;
+      } on ApiException catch (e) {
+        problem = e.message;
+      }
+    }
+    for (final f in fields) {
+      try {
         await widget.api.setFieldValue(widget.documentId, f.id);
         done++;
+      } on ApiException catch (e) {
+        problem = e.message;
       }
-      _snack('$done suggested correction(s) used. Check them against the card.');
-    } on ApiException catch (e) {
-      _snack(e.message);
     }
+    _snack(problem ?? '$done suggested correction(s) used. Check them against the card.');
     await _load();
   }
 
@@ -465,7 +474,7 @@ class _SidePanel extends StatelessWidget {
       required this.onSetField, required this.onUseAll, this.initialTab = 1});
   final int initialTab;
   final Future<void> Function(ExtractedField, String?) onSetField;
-  final Future<void> Function(List<ExtractedField>) onUseAll;
+  final Future<void> Function(List<ExtractedField>, List<Region>) onUseAll;
   final DocumentResult doc;
   final Region? selected;
   final ValueChanged<Region> onSelect;
@@ -477,6 +486,7 @@ class _SidePanel extends StatelessWidget {
       ..sort((a, b) => (a.reviewRank ?? 1 << 30).compareTo(b.reviewRank ?? 1 << 30));
     final issues = [...doc.errors, ...doc.warnings, for (final p in doc.pages) ...p.issues];
     final open = doc.openSuggestions;
+    final lines = doc.openLineSuggestions;
     final byRegion = {for (final f in open) if (f.valueRegionId != null) f.valueRegionId!: f};
     final selField = selected == null ? null : byRegion[selected!.id];
     return DefaultTabController(
@@ -513,8 +523,11 @@ class _SidePanel extends StatelessWidget {
               empty: 'Nothing left to check.',
               suggestions: byRegion,
               onUse: (f) => onSetField(f, null),
-              header: open.isEmpty ? null : _SuggestionsCard(fields: open, onUse: (f) => onSetField(f, null),
-                  onUseAll: () => onUseAll(open)),
+              onUseLine: (r) => onSave(r, r.suggestion),
+              header: open.isEmpty && lines.isEmpty
+                  ? null
+                  : _SuggestionsCard(fields: open, lines: lines, onUse: (f) => onSetField(f, null),
+                      onUseLine: (r) => onSave(r, r.suggestion), onUseAll: () => onUseAll(open, lines)),
             ),
             _FullText(doc: doc, onSelect: onSelect),
             _Fields(fields: doc.fields, onSet: onSetField),
@@ -528,12 +541,13 @@ class _SidePanel extends StatelessWidget {
 
 class _RegionList extends StatelessWidget {
   const _RegionList({required this.regions, required this.onSelect, required this.empty,
-      this.suggestions = const {}, this.onUse, this.header});
+      this.suggestions = const {}, this.onUse, this.onUseLine, this.header});
   final List<Region> regions;
   final ValueChanged<Region> onSelect;
   final String empty;
   final Map<String, ExtractedField> suggestions;
   final void Function(ExtractedField)? onUse;
+  final void Function(Region)? onUseLine;
   final Widget? header;
   @override
   Widget build(BuildContext context) {
@@ -549,6 +563,17 @@ class _RegionList extends StatelessWidget {
         }
         final r = regions[i];
         final f = suggestions[r.id];
+        if (f == null && r.hasOpenSuggestion && onUseLine != null) {
+          return ListTile(
+            dense: true,
+            leading: TierChip(r.tier, verified: r.humanVerified),
+            title: Text(r.suggestion!, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w700, color: t.colorScheme.primary)),
+            subtitle: Text('${r.suggestionKind} · read as "${r.text ?? ''}"', maxLines: 2, overflow: TextOverflow.ellipsis),
+            trailing: FilledButton.tonal(key: Key('lineUse-${r.id}'), onPressed: () => onUseLine!(r), child: const Text('Use')),
+            onTap: () => onSelect(r),
+          );
+        }
         return ListTile(
           dense: true,
           leading: TierChip(r.tier, verified: r.humanVerified),
@@ -573,9 +598,12 @@ class _RegionList extends StatelessWidget {
 
 /// Top of "To check": the card's fields with a suggested correction, raw reading crossed out.
 class _SuggestionsCard extends StatelessWidget {
-  const _SuggestionsCard({required this.fields, required this.onUse, required this.onUseAll});
+  const _SuggestionsCard({required this.fields, required this.onUse, required this.onUseAll,
+      this.lines = const [], this.onUseLine});
   final List<ExtractedField> fields;
+  final List<Region> lines;
   final void Function(ExtractedField) onUse;
+  final void Function(Region)? onUseLine;
   final VoidCallback onUseAll;
 
   @override
@@ -594,23 +622,28 @@ class _SuggestionsCard extends StatelessWidget {
         Row(children: [
           Icon(Icons.auto_fix_high_rounded, color: t.colorScheme.secondary, size: 20),
           const SizedBox(width: 8),
-          Expanded(child: Text('Suggested corrections (${fields.length})', style: t.textTheme.titleSmall)),
+          Expanded(child: Text('Suggested corrections (${fields.length + lines.length})', style: t.textTheme.titleSmall)),
           FilledButton(key: const Key('useAllSuggestions'), onPressed: onUseAll, child: const Text('Use all')),
         ]),
         const SizedBox(height: 4),
-        Text('From the English name, the name list and other readings of each line. Compare with the card.',
+        Text('From the English name, the name list, the text printed on every NID card, address words and other '
+            'readings of each line. Nothing changes until you press Use. Compare with the card.',
             style: t.textTheme.bodySmall),
         const SizedBox(height: 6),
         for (final f in fields) _SuggestionRow(field: f, onUse: () => onUse(f)),
+        for (final r in lines)
+          _SuggestionRow.line(region: r, onUse: onUseLine == null ? null : () => onUseLine!(r)),
       ]),
     );
   }
 }
 
 class _SuggestionRow extends StatelessWidget {
-  const _SuggestionRow({required this.field, required this.onUse});
-  final ExtractedField field;
-  final VoidCallback onUse;
+  const _SuggestionRow({required ExtractedField this.field, required this.onUse}) : region = null;
+  const _SuggestionRow.line({required Region this.region, required this.onUse}) : field = null;
+  final ExtractedField? field;
+  final Region? region;
+  final VoidCallback? onUse;
 
   @override
   Widget build(BuildContext context) {
@@ -620,14 +653,15 @@ class _SuggestionRow extends StatelessWidget {
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(field.label, style: t.textTheme.labelMedium),
-            Text(field.suggestion!, style: t.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
-            Text('read as: ${field.value ?? ''}',
+            Text(field?.label ?? region!.suggestionKind, style: t.textTheme.labelMedium),
+            Text(field?.suggestion ?? region!.suggestion!,
+                style: t.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text('read as: ${field != null ? field!.value ?? '' : region!.text ?? ''}',
                 style: t.textTheme.bodySmall?.copyWith(decoration: TextDecoration.lineThrough)),
           ]),
         ),
         const SizedBox(width: 8),
-        FilledButton.tonal(key: Key('cardUse-${field.id}'), onPressed: onUse, child: const Text('Use')),
+        FilledButton.tonal(key: Key('cardUse-${field?.id ?? region!.id}'), onPressed: onUse, child: const Text('Use')),
       ]),
     );
   }

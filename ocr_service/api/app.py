@@ -319,6 +319,11 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         target.uncertainty = UncertaintyKind.NONE
         target.tier = ConfidenceTier.HIGH
         target.warnings.append("Text set by human correction.")
+        target.suggestion = None
+        was = res.metadata.get("fields_refreshed")
+        res.metadata["fields_version"] = None  # fields built from this line (the NID address) follow the change
+        refresh_fields(res)
+        res.metadata["fields_refreshed"] = was
         storage.save_result(res)  # new version; earlier versions are kept
         return {"ok": True, "corrections": len(res.corrections)}
 

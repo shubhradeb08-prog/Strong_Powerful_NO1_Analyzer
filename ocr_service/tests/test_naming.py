@@ -34,7 +34,7 @@ def test_regulators_own_circular_and_other_documents():
     r = suggest_name(_doc("d" * 32, "IMG_2034.jpg", BB), C)
     assert r["name"] == "Loan classification and provisioning - BB BRPD Circular No. 12 - 10-03-2026.jpg"
     assert r["parts"]["regulator"] is None
-    assert suggest_name(nid_doc(), C)["name"] == "National ID card - KARIM HASAN.jpg"  # no birth date in the name
+    assert suggest_name(nid_doc(), C)["name"] == "NID - KARIM HASAN - 1234567890.jpg"  # no birth date in the name
     assert suggest_name(application_doc(), C)["name"] == "Loan application - Karim Hasan - 04-12-2026.pdf"
 
 

@@ -117,7 +117,8 @@ def test_badly_worn_names_are_suggested_from_the_english_name_and_split_words():
     assert f["nid"].value == "1234567890"
     # a month one letter off, only when one month fits; or another reading of the line
     assert suggest_date("05 Mor 1990", []).value == "05 Mar 1990"
-    assert suggest_date("15 Jur 1976", []) is None  # Jun or Jul: not guessed
+    assert suggest_date("15 Jur 1976", []).value == "15 Jun 1976"  # r and n are confused in print, r and l are not
+    assert suggest_date("15 Jud 1976", []) is None  # Jun or Jul: not guessed
     assert suggest_date("15 Jur 1976", ["Date of Birth: 15 Jun 1976"]).value == "15 Jun 1976"
 
 

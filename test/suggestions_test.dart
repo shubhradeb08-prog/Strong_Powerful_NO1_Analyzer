@@ -23,8 +23,11 @@ Map<String, dynamic> _result({String? readBy, bool verified = false}) => {
             {'id': 'r1', 'page_index': 0, 'type': 'text', 'text': 'নাম: করিম হাসন', 'tier': 'low', 'needs_review': true,
               'review_rank': 1, 'uncertainty': 'low_confidence', 'human_verified': verified,
               'bbox': {'x0': 0.1, 'y0': 0.3, 'x1': 0.6, 'y1': 0.4}},
-            {'id': 'r2', 'page_index': 0, 'type': 'text', 'text': 'গণপ্রজাতন্ত্রী', 'tier': 'low', 'needs_review': true,
-              'review_rank': 2, 'uncertainty': 'low_confidence', 'bbox': {'x0': 0.1, 'y0': 0.1, 'x1': 0.6, 'y1': 0.2}},
+            {'id': 'r2', 'page_index': 0, 'type': 'text', 'text': 'গণপ্রজাতন্ত্রী রাংলাদেশ', 'tier': 'low', 'needs_review': true,
+              'review_rank': 2, 'uncertainty': 'low_confidence', 'bbox': {'x0': 0.1, 'y0': 0.1, 'x1': 0.6, 'y1': 0.2},
+              'human_verified': verified,
+              'suggestion': verified ? null : {'value': 'গণপ্রজাতন্ত্রী বাংলাদেশ সরকার', 'reason': 'Printed on every card',
+                'source': 'nid_printed_text'}},
           ],
         }
       ],
@@ -57,6 +60,10 @@ void main() {
         return http.Response(jsonEncode(_result(verified: verified)), 200,
             headers: {'content-type': 'application/json; charset=utf-8'});
       }
+      if (r.url.path.endsWith('/corrections')) {
+        posted.add(r.url.path);
+        return http.Response(jsonEncode({'ok': true}), 200);
+      }
       if (r.url.path.endsWith('/value')) {
         posted.add(r.url.path);
         verified = true;
@@ -76,10 +83,12 @@ void main() {
     expect(find.byKey(const Key('suggestionsCard')), findsOneWidget); // "To check" is open first
     expect(find.text('করিম হাসান'), findsWidgets);
     expect(find.byKey(const Key('listUse-p0-f1')), findsOneWidget);
+    expect(find.text('Printed on every NID card'), findsOneWidget); // the line suggestion in the card
+    expect(find.byKey(const Key('lineUse-r2')), findsOneWidget); // and in the list
 
     await tester.tap(find.byKey(const Key('useAllSuggestions')));
     await tester.pumpAndSettle();
-    expect(posted, ['/documents/d1/fields/p0-f1/value']);
+    expect(posted, ['/documents/d1/corrections', '/documents/d1/fields/p0-f1/value']);
     expect(find.byKey(const Key('suggestionsCard')), findsNothing);
   });
 }

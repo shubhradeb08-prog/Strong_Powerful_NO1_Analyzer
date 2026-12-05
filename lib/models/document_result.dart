@@ -52,6 +52,10 @@ class Region {
   final List<String> warnings;
   final List<Candidate> candidates;
 
+  /// A likelier text for this line (the text printed on every NID card, an address spelling), with why.
+  /// Used only when the person presses Use.
+  final String? suggestion, suggestionReason, suggestionSource;
+
   Region({
     required this.id,
     required this.pageIndex,
@@ -70,6 +74,9 @@ class Region {
     required this.handwritingVerified,
     required this.warnings,
     required this.candidates,
+    this.suggestion,
+    this.suggestionReason,
+    this.suggestionSource,
   });
 
   factory Region.fromJson(Map<String, dynamic> j) => Region(
@@ -90,7 +97,20 @@ class Region {
         handwritingVerified: j['handwriting_verified'] == true,
         warnings: (j['warnings'] as List? ?? const []).map((e) => e.toString()).toList(),
         candidates: _list(j['candidates'], Candidate.fromJson),
+        suggestion: (j['suggestion'] as Map?)?['value'] as String?,
+        suggestionReason: (j['suggestion'] as Map?)?['reason'] as String?,
+        suggestionSource: (j['suggestion'] as Map?)?['source'] as String?,
       );
+
+  bool get hasOpenSuggestion => suggestion != null && !humanVerified && suggestion != text;
+
+  /// What kind of suggestion this is, in the person's words.
+  String get suggestionKind => switch (suggestionSource) {
+        'nid_printed_text' => 'Printed on every NID card',
+        'address_words' => 'Address line',
+        'signature_marks' => 'Signature marks removed',
+        _ => 'Suggested text',
+      };
 
   bool get hasText => text != null;
   bool get needsReview =>
@@ -252,8 +272,15 @@ class DocumentResult {
   List<Region> get allRegions => [for (final p in pages) ...p.regions];
 
   /// Fields with a suggested correction that a person has not decided on yet.
-  List<ExtractedField> get openSuggestions =>
-      fields.where((f) => f.suggestion != null && !f.humanVerified && f.suggestion != f.value).toList();
+  /// A field's suggestion already in its line's suggestion (the NID issue date) is not shown twice.
+  List<ExtractedField> get openSuggestions {
+    final lines = {for (final r in openLineSuggestions) r.id: asciiDigits(r.suggestion!)};
+    return fields.where((f) => f.suggestion != null && !f.humanVerified && f.suggestion != f.value &&
+        !(lines[f.valueRegionId]?.contains(asciiDigits(f.suggestion!)) ?? false)).toList();
+  }
+
+  /// Lines with a suggested text (printed card text, address spelling) that a person has not decided on yet.
+  List<Region> get openLineSuggestions => allRegions.where((r) => r.hasOpenSuggestion).toList();
 }
 
 class Job {
@@ -297,3 +324,7 @@ class NameSuggestion {
       j['name'].toString(), (j['kind'] ?? '').toString(), (j['strength'] ?? '').toString(),
       (j['why'] as List? ?? const []).map((e) => e.toString()).toList());
 }
+
+/// Bengali digits as 0-9, to compare dates read in either script.
+String asciiDigits(String s) =>
+    s.replaceAllMapped(RegExp('[০-৯]'), (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0x09E6 + 0x30));

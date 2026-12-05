@@ -4,4 +4,4 @@ VERSION = "dev"
 
 # Raise this when field finding or the name/number/date suggestions change, so that documents read by an
 # older version get the newer suggestions when they are opened (their text is not read again).
-FIELDS_VERSION = 17
+FIELDS_VERSION = 18

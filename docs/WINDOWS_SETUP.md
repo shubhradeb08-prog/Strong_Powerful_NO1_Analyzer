@@ -121,7 +121,9 @@ number one or two digits different with clearly more confidence.
 After a document is read, a strip above the page shows a **Suggested name** with the reason:
 
 - Any document: its type and key detail, for example `Loan application - Karim Hasan - 04-12-2026.pdf`
-  or `National ID card - KARIM HASAN.jpg` (an ID card name never includes the birth date).
+  or, for an NID card, `NID - KARIM HASAN - 1234567890.jpg` (front: English name + ID number, never the
+  birth date) and `NID back - ময়মনসিংহ - issued 14-05-2008.jpg` (back: district from the address + issue date).
+  The printed header and the notice on the back never name the file.
 - A circular, office order or notice: subject + its own reference (স্মারক / সূত্র / Ref) + issue date,
   and the regulator's circular it follows, for example
   `কৃষি ও পল্লী ঋণ নীতিমালা বাস্তবায়ন - Ref প্রকা-ঋণ-২০২৬-১৪৫ - 05-12-2026 (BB ACSPD Circular No. 04 - 02-12-2026).pdf`.
@@ -131,6 +133,25 @@ Press **Use this name**, or **Edit** to change it first (the rename button in th
 any time). Tick **Also save a copy of the original file with this name** to save the uploaded file again
 under the new name. The file you uploaded is never renamed or changed. Dates are written day-month-year;
 Bangla-calendar dates are not converted. The vault has a **Circulars and instructions** category for these.
+
+## NID cards: printed text, the back, signature marks
+
+Much of an NID card is printed the same on every card. The app knows that text and compares it with what was read:
+
+- **Front**: "গণপ্রজাতন্ত্রী বাংলাদেশ সরকার", "Government of the People's Republic of Bangladesh",
+  "NATIONAL ID CARD / জাতীয় পরিচয় পত্র". A misread header line gets the printed wording as a suggestion.
+  Marks left of `Date of Birth` (the holder's signature is printed there) were read as letters such as
+  "য দচক"; the line gets a suggestion without them, and those readings no longer show under Other readings.
+- **Back**: the notice "এই কার্ডটি গণপ্রজাতন্ত্রী বাংলাদেশ সরকারের সম্পত্তি…" (two lines), "প্রদানকারী কর্তৃপক্ষের
+  স্বাক্ষর" and "প্রদানের তারিখ". The address lines under ঠিকানা become one **ঠিকানা** field; address labels
+  (বাসা/হোল্ডিং, গ্রাম/রাস্তা, ডাকঘর), the 64 district names, common address words and name words one or two
+  letters off get a suggested spelling, and words read as one are split ("সদরসিলেটসিটি" → সদর সিলেট সিটি).
+  The issue date gets a suggested reading when its slashes were lost ("২২০০৩ ২০০৮" → 22/03/2008).
+
+These show under **To check → Suggested corrections** with **Use** and **Use all**, and on the selected line.
+Nothing changes until you press Use; using a line suggestion also updates the ঠিকানা field. Names, house
+names and numbers that are not common words cannot be checked this way: compare them with the card, or use
+**Ask an AI**. Documents read by an older version get these suggestions when opened.
 
 ## SutonnyMJ (Bijoy) and Unicode Bengali
 
@@ -219,6 +240,9 @@ are drawn the same way on every PC instead of depending on the Windows fonts. Re
 cannot stand where they are (for example two vowel signs on one letter, "প্রসঙ্গেো") are tidied when a document
 is read; press **Read again** on older documents. Text shown as Latin letters such as "Kwig" is SutonnyMJ
 (Bijoy) text: convert it in Loan tools → Unicode ↔ SutonnyMJ.
+
+When the letters themselves look right but the words are wrong (for example "হসলাম" for ইসলাম), that is
+the reader misreading a worn print, not the font. See "NID cards" above, or use **Ask an AI**.
 
 ## Loan tools, Vault and Google Drive
 

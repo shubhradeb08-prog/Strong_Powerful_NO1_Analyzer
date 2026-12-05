@@ -120,6 +120,40 @@ def render_id_card(w: int = 1600, h: int = 1000) -> np.ndarray:
     return np.asarray(img)[:, :, ::-1].copy()
 
 
+ID_CARD_BACK_LINES = [
+    "এই কার্ডটি গণপ্রজাতন্ত্রী বাংলাদেশ সরকারের সম্পত্তি। কার্ডটি ব্যবহারকারী ব্যতীত অন্য",
+    "কোথাও পাওয়া গেলে নিকটস্থ পোস্ট অফিসে জমা দেবার জন্য অনুরোধ করা হলো।",
+    "ঠিকানা: বাসা/হোল্ডিং: ১২, করিম মঞ্জিল, ২য় তলা,",
+    "গ্রাম/রাস্তা: কলেজ রোড, ডাকঘর: ময়মনসিংহ",
+    "২২০০, ময়মনসিংহ সদর, ময়মনসিংহ সিটি কর্পোরেশন, ময়মনসিংহ",
+    "প্রদানকারী কর্তৃপক্ষের স্বাক্ষর      প্রদানের তারিখ: ১৪/০৫/২০০৮",
+]
+
+
+def render_id_card_back(w: int = 1600, h: int = 1000) -> np.ndarray:
+    """Back of the card: the notice, the address under ঠিকানা, the issuer line and a barcode-like band.
+    The address is fictional."""
+    img = Image.new("RGB", (w, h), "white")
+    d = ImageDraw.Draw(img)
+    d.rectangle([40, 40, w - 40, h - 40], outline="black", width=4)
+    body = ImageFont.truetype(FONT, 40)
+    d.text((80, 80), ID_CARD_BACK_LINES[0], font=body, fill="black")
+    d.text((80, 140), ID_CARD_BACK_LINES[1], font=body, fill="black")
+    d.line([40, 210, w - 40, 210], fill="black", width=3)
+    d.text((70, 240), ID_CARD_BACK_LINES[2], font=body, fill="black")
+    d.text((230, 305), ID_CARD_BACK_LINES[3], font=body, fill="black")
+    d.text((230, 370), ID_CARD_BACK_LINES[4], font=body, fill="black")
+    d.line([40, 450, w - 40, 450], fill="black", width=3)
+    d.text((80, 720), ID_CARD_BACK_LINES[5], font=body, fill="black")
+    rng = np.random.default_rng(3)
+    x = 80
+    while x < w - 100:  # barcode-like band
+        bw = int(rng.integers(2, 7))
+        d.rectangle([x, 800, x + bw, 920], fill="black")
+        x += bw + int(rng.integers(2, 8))
+    return np.asarray(img)[:, :, ::-1].copy()
+
+
 def degrade_photocopy(img: np.ndarray) -> tuple[np.ndarray, dict]:
     """Phone photo of a worn photocopy: grey paper, uneven light, low contrast, blur, noise, JPEG, low resolution."""
     rng = np.random.default_rng(11)

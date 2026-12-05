@@ -217,11 +217,75 @@ def safe_name(name: str, ext: str = "", max_len: int = 150) -> str:
     return (base or "document") + ext
 
 
+def _nid_name(res: DocumentResult, ext: str) -> Optional[dict]:
+    """NID card: "NID - <English name> - <ID number>" for the front, "NID back - <district> - issued <date>"
+    for the back. The printed header ("গণপ্রজাতন্ত্রী বাংলাদেশ সরকার", the notice on the back) never names it."""
+    from . import dates
+    from .forms.nid_card import DISTRICTS, side_of
+
+    side = side_of(res)
+    if side is None:
+        return None
+    by_key: dict = {}
+    for f in res.fields:
+        by_key.setdefault(f.key, f)
+
+    def val(k: str, suggested: bool = False) -> Optional[str]:
+        f = by_key.get(k)
+        if f is None:
+            return None
+        v = f.suggestion.value if suggested and f.suggestion else f.value
+        return " ".join(v.split()) if v else None
+
+    why: list[str] = []
+    if side == "front":
+        name = val("name", True)
+        number = re.sub(r"\D", "", to_ascii_digits(val("nid") or ""))
+        who = name.upper() if name else val("name_bn", True)
+        pieces = ["NID", who, number if len(number) in (10, 13, 17) else None]
+        why.append("This is the front of a National ID card.")
+        if who:
+            why.append(f'Name from the card: "{who}".')
+        if pieces[2]:
+            why.append(f"ID number read as {number}; check it against the card.")
+        parts = {"type": "NID", "type_bn": "জাতীয় পরিচয়পত্র", "topic": who, "ref": pieces[2], "date": None,
+                 "regulator": None}
+        sure = "strong" if who and pieces[2] else "possible"
+    else:
+        address = val("address") or ""
+        district = None
+        for r in res.all_regions():  # the suggested spelling of the address lines finds the district best
+            t = (r.suggestion.value if r.suggestion else "") + " " + (r.text or "")
+            hits = [d for d in DISTRICTS if d in t]
+            if hits and r.text and address and _nfc(r.text).strip() in _nfc(address):
+                district = hits[-1]
+        iso = None
+        issued = val("date", True)
+        if issued:
+            iso = parse_date(issued)[0]
+        when = dates.for_file_name(iso) if iso else None
+        pieces = ["NID back", district, f"issued {when}" if when else None]
+        why.append("This is the back of a National ID card (its printed notice and ঠিকানা were found).")
+        if district:
+            why.append(f"District from the address: {district}.")
+        if when:
+            why.append(f"Issue date (প্রদানের তারিখ) read as {when}; check it against the card.")
+        parts = {"type": "NID back", "type_bn": "জাতীয় পরিচয়পত্র (পিছন)", "topic": district, "ref": None,
+                 "date": when, "regulator": None}
+        sure = "possible"
+    name = " - ".join(p for p in pieces if p)
+    return {"document_id": res.document_id, "current": res.filename, "name": safe_name(name, ext),
+            "kind": "nid_front" if side == "front" else "nid_back", "parts": parts, "why": why, "strength": sure}
+
+
 def suggest_name(res: DocumentResult, categories: list[dict]) -> dict:
     from .vault.suggest import _person, suggest
 
     lines = _lines(res)
     ext = ("." + res.filename.rsplit(".", 1)[1].lower()) if "." in res.filename else ""
+    nid = _nid_name(res, ext)
+    if nid:
+        return nid
     why: list[str] = []
     parts: dict = {}
     circ_words = is_circular(lines)

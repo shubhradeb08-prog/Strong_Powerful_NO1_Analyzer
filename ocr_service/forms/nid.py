@@ -196,8 +196,9 @@ def _label_like(word: str, key: str) -> bool:
         return False
     if not w:
         return False
+    w = w.replace(" ", "")
     for alias in KNOWN_LABELS.get(key, []):
-        a = _nfc(alias).casefold()
+        a = _nfc(alias).casefold().replace(" ", "")  # "Dateof Birth", "DateofBirth"
         if distance(w, a) <= (1 if len(a) <= 3 else 2):
             return True
     return False
@@ -349,7 +350,13 @@ def refine(page: Page, fields: list[ExtractedField]) -> list[ExtractedField]:
             f.warnings.append(f'Suggested spelling: "{s.value}". {s.reason}')
         if f.key == "name":
             english = s.value if s and all(_known(w) for w in _words(s.value)) else f.value
-    return new
+    from .nid_card import refine_card
+
+    card_new, covered = refine_card(page, fields + new)
+    if covered:  # replaced by the fields read with the card's layout (the whole address, the issue date)
+        fields[:] = [f for f in fields if f.id not in covered]
+        new = [f for f in new if f.id not in covered]
+    return new + card_new
 
 
 _MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
@@ -368,6 +375,11 @@ def suggest_date(value: str, other_readings: list[str]) -> Optional[FieldSuggest
     if m:
         word = m.group(2)
         near = [x for x in _MONTH_NAMES if distance(word[:3].casefold(), x) == 1]
+        if len(near) > 1:  # "Jur": Jun or Jul; r and n are often confused in print, r and l are not
+            look = {frozenset(p) for p in [("r", "n"), ("n", "m"), ("l", "i"), ("u", "v"), ("c", "e"), ("o", "a"),
+                                           ("g", "q"), ("b", "h"), ("t", "f")]}
+            near = [x for x in near if any(frozenset((a, b)) in look
+                                           for a, b in zip(word[:3].casefold(), x) if a != b)]
         if len(near) == 1:
             fixed = m.group(1) + _case(near[0], word, True).title() + m.group(3)
             if parse_date(fixed)[0]:

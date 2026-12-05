@@ -158,6 +158,8 @@ class Region(BaseModel):
     human_verified: bool = False  # set when a person corrected or confirmed the text
     review_rank: Optional[int] = None
     warnings: list[str] = Field(default_factory=list)
+    # a likelier text for this line (printed card text, address spelling); used only when a person accepts it
+    suggestion: Optional["FieldSuggestion"] = None
     block_kind: Optional[str] = None  # heading, paragraph, header, footer, cell...
     table: Optional["TableData"] = None
 
