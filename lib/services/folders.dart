@@ -108,10 +108,23 @@ class FolderFile {
   final DateTime modified;
 }
 
+/// Kinds of files shown in the Folders work space (papers, not program data).
+const workExtensions = {
+  'pdf', 'docx', 'doc', 'xlsx', 'xls', 'csv', 'txt', 'rtf', 'odt', 'ods', 'pptx', 'jpg', 'jpeg', 'png', 'tif',
+  'tiff', 'bmp', 'webp', 'gif', 'zip',
+};
+
+/// Program cache folders (Electron and similar) that hold no papers.
+const _skipDirs = {
+  'cache', 'code cache', 'gpucache', 'dawncache', 'blob_storage', 'indexeddb', 'local storage', 'session storage',
+  'service worker', 'crashpad', 'logs', 'node_modules', 'shared dictionary', 'webstorage', 'dawngraphitecache',
+  'dawnwebgpucache', 'grshadercache', 'shadercache', 'network',
+};
+
 const importExtensions = {'pdf', 'docx', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'bmp', 'webp'};
 
 /// Files that could be imported from [folder] (and its subfolders, four levels down). Only reads.
-List<FolderFile> listImportable(String folder, {int maxFiles = 500}) {
+List<FolderFile> listImportable(String folder, {int maxFiles = 500, bool allTypes = false}) {
   final out = <FolderFile>[];
   void walk(Directory d, int depth) {
     List<FileSystemEntity> items;
@@ -125,12 +138,15 @@ List<FolderFile> listImportable(String folder, {int maxFiles = 500}) {
       if (e is File) {
         final name = e.uri.pathSegments.isEmpty ? e.path : e.uri.pathSegments.last;
         final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
-        if (!importExtensions.contains(ext) || name.startsWith('~\$')) continue;
+        if ((!allTypes && !importExtensions.contains(ext)) || name.startsWith('~\$') || name.startsWith('.') ||
+            (allTypes && !workExtensions.contains(ext))) {
+          continue;
+        }
         try {
           final st = e.statSync();
           out.add(FolderFile(e.path, Uri.decodeComponent(name), st.size, st.modified, folder));
         } catch (_) {}
-      } else if (e is Directory && depth < 4) {
+      } else if (e is Directory && depth < 4 && !_skipDirs.contains(e.uri.pathSegments.where((x) => x.isNotEmpty).last.toLowerCase())) {
         walk(e, depth + 1);
       }
     }
@@ -164,4 +180,36 @@ bool _isDir(String p) {
   } catch (_) {
     return false;
   }
+}
+
+/// The program that owns a linked folder (for example "My Vault.exe" for the My Vault data folder),
+/// looked up in the usual install places. Null when not found.
+String? programFor(String folder) {
+  if (!Platform.isWindows) return null;
+  final env = Platform.environment;
+  final sep = Platform.pathSeparator;
+  final segs = folder.split(RegExp(r'[\\/]')).where((x) => x.isNotEmpty).toList();
+  if (segs.isEmpty) return null;
+  final name = segs.last;
+  final names = {name, name.replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]}'), name.replaceAll(' ', '')};
+  final bases = [
+    if (env['LOCALAPPDATA'] != null) '${env['LOCALAPPDATA']}${sep}Programs',
+    ?env['ProgramFiles'],
+    ?env['ProgramFiles(x86)'],
+    ?env['LOCALAPPDATA'],
+  ];
+  for (final b in bases) {
+    for (final n in names) {
+      final d = Directory('$b$sep$n');
+      if (!_isDir(d.path)) continue;
+      try {
+        final exes = d.listSync().whereType<File>().where((f) => f.path.toLowerCase().endsWith('.exe') &&
+            !f.path.toLowerCase().contains('unins') && !f.path.toLowerCase().contains('update')).toList();
+        if (exes.isEmpty) continue;
+        exes.sort((a, b) => (b.lengthSync()).compareTo(a.lengthSync())); // the main program is the largest
+        return exes.first.path;
+      } catch (_) {}
+    }
+  }
+  return null;
 }

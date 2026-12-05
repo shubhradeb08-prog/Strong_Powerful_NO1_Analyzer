@@ -232,3 +232,17 @@ is read; press **Read again** on older documents. Text shown as Latin letters su
   (for example other programs' data folders). The app only reads those folders; it never changes, moves or
   deletes anything in them.
 - Removing a vault entry moves it, with its files, to the vault's `_removed` folder instead of erasing it.
+
+## Folders: work with Loan Suite, My Vault and Google Drive files
+
+The **Folders** page lists the papers (PDF, Word, Excel, pictures) in Google Drive and in the folders added
+under **Set up folders** (for example Loan Suite's and My Vault's data folders). For each file:
+
+- **Open** it in the program Windows uses for it.
+- **Save a copy** to this computer, the Vault or Google Drive.
+- **Share**: copy the file and paste it (Ctrl+V) into WhatsApp, Gmail or Outlook; or put a copy in Google
+  Drive and share a link from there; or show it in Explorer.
+- **Read it in this app** (a copy is analysed).
+- **Change it**: the app opens the program the file belongs to (for example My Vault), so that program's
+  admin and permissions decide. Document Analyzer itself never changes, moves or deletes anything in these
+  folders.

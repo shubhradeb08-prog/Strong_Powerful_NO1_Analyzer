@@ -29,4 +29,16 @@ void main() {
     expect(found.map((f) => f.name).toSet(), {'nid.jpg', 'sanction.pdf'});
     expect(root.listSync(recursive: true).map((e) => e.path).toSet(), before);
   });
+
+  test('the Folders work space shows papers of all kinds but not program caches', () async {
+    final root = await Directory.systemTemp.createTemp('vaultapp_');
+    addTearDown(() => root.delete(recursive: true));
+    await File('${root.path}/ledger.xlsx').writeAsBytes([1]);
+    await File('${root.path}/nid.jpg').writeAsBytes([1]);
+    await Directory('${root.path}/Cache').create();
+    await File('${root.path}/Cache/junk.png').writeAsBytes([1]);
+    await File('${root.path}/app.db').writeAsBytes([1]);
+    expect(listImportable(root.path, allTypes: true).map((f) => f.name).toSet(), {'ledger.xlsx', 'nid.jpg'});
+    expect(listImportable(root.path).map((f) => f.name).toSet(), {'nid.jpg'});
+  });
 }

@@ -14,6 +14,7 @@ import 'batch_dialog.dart';
 import 'dashboard_page.dart';
 import 'document_screen.dart';
 import 'documents_page.dart';
+import 'folders_page.dart';
 import 'loan_page.dart';
 import 'process_dialog.dart';
 import 'review_page.dart';
@@ -157,6 +158,7 @@ class _HomeScreenState extends State<HomeScreen> {
       2 => ReviewPage(state: s, onOpenDoc: _openDoc),
       3 => LoanPage(state: s, onOpenDoc: _openDoc),
       4 => VaultPage(state: s, onOpenDoc: _openDoc),
+      5 => FoldersPage(state: s, onImport: _process),
       _ => SettingsScreen(state: s, embedded: true),
     };
     return DropTarget(
@@ -203,6 +205,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: Icon(Icons.inventory_2_outlined),
                     selectedIcon: Icon(Icons.inventory_2_rounded),
                     label: Text('Vault')),
+                const NavigationRailDestination(
+                    icon: Icon(Icons.folder_shared_outlined),
+                    selectedIcon: Icon(Icons.folder_shared_rounded),
+                    label: Text('Folders')),
                 const NavigationRailDestination(
                     icon: Icon(Icons.settings_outlined),
                     selectedIcon: Icon(Icons.settings_rounded),
