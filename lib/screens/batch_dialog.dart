@@ -123,12 +123,12 @@ class _BatchDialogState extends State<_BatchDialog> {
 
   Widget _icon(_Item it) {
     if (it.error != null || it.job?.status == 'failed') return const Icon(Icons.error_outline, color: Brand.red);
-    if (it.job?.status == 'cancelled') return const Icon(Icons.block, color: Brand.slate);
+    if (it.job?.status == 'cancelled') return const Icon(Icons.block);
     if (it.job?.finished ?? false) return const Icon(Icons.check_circle, color: Brand.green);
     if (identical(it, _current)) {
       return const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5));
     }
-    return const Icon(Icons.schedule, color: Brand.slate);
+    return const Icon(Icons.schedule);
   }
 
   String _line(_Item it) {

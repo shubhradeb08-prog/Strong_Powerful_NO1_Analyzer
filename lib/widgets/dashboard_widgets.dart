@@ -18,6 +18,7 @@ class StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final fg = readable(context, color);
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -28,8 +29,8 @@ class StatCard extends StatelessWidget {
             Container(
               width: 48,
               height: 48,
-              decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
-              child: Icon(icon, color: color),
+              decoration: BoxDecoration(color: tint(context, color), borderRadius: BorderRadius.circular(14)),
+              child: Icon(icon, color: fg),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -37,7 +38,7 @@ class StatCard extends StatelessWidget {
                 Text(value, style: t.textTheme.headlineSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
                 Text(label, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                 if (hint != null)
-                  Text(hint!, style: t.textTheme.bodySmall?.copyWith(color: color), maxLines: 1,
+                  Text(hint!, style: t.textTheme.bodySmall?.copyWith(color: fg, fontWeight: FontWeight.w600), maxLines: 1,
                       overflow: TextOverflow.ellipsis),
               ]),
             ),
@@ -110,7 +111,10 @@ class ActivityChart extends StatelessWidget {
                           gradient: i == timeline.length - 1
                               ? const LinearGradient(colors: [Brand.gold, Color(0xFFE6C766)],
                                   begin: Alignment.bottomCenter, end: Alignment.topCenter)
-                              : const LinearGradient(colors: [Brand.navy, Brand.blue],
+                              : LinearGradient(
+                                  colors: t.brightness == Brightness.dark
+                                      ? const [Color(0xFF2B4C8C), Color(0xFF6E93E0)]
+                                      : const [Brand.navy, Brand.blue],
                                   begin: Alignment.bottomCenter, end: Alignment.topCenter),
                           borderRadius: BorderRadius.circular(6),
                         ),
@@ -196,8 +200,8 @@ class DocTypeBadge extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(size / 3.5)),
-      child: Icon(icon, color: color, size: size * 0.55),
+      decoration: BoxDecoration(color: tint(context, color), borderRadius: BorderRadius.circular(size / 3.5)),
+      child: Icon(icon, color: readable(context, color), size: size * 0.55),
     );
   }
 }
@@ -211,12 +215,16 @@ class Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fg = readable(context, color);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(
+          color: tint(context, color),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: fg.withValues(alpha: 0.25))),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (icon != null) ...[Icon(icon, size: 14, color: color), const SizedBox(width: 4)],
-        Text(text, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+        if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 4)],
+        Flexible(child: Text(text, style: TextStyle(color: fg, fontSize: 12.5, fontWeight: FontWeight.w600))),
       ]),
     );
   }
@@ -256,7 +264,7 @@ class ConfidenceMeter extends StatelessWidget {
         ),
       ),
       const SizedBox(width: 8),
-      Text('${(v * 100).round()}%', style: TextStyle(color: c, fontWeight: FontWeight.w600, fontSize: 12)),
+      Text('${(v * 100).round()}%', style: TextStyle(color: readable(context, c), fontWeight: FontWeight.w700, fontSize: 12.5)),
     ]);
   }
 }

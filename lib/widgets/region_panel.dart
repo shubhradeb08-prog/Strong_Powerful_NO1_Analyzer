@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/document_result.dart';
+import '../theme/app_theme.dart';
 import '../utils/format.dart';
 
 class TierChip extends StatelessWidget {
@@ -9,7 +10,7 @@ class TierChip extends StatelessWidget {
   final bool verified;
   @override
   Widget build(BuildContext context) {
-    final c = verified ? const Color(0xFF1565C0) : tierColor(tier);
+    final c = readable(context, verified ? const Color(0xFF1565C0) : tierColor(tier));
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12),

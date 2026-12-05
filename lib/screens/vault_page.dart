@@ -233,7 +233,7 @@ class VaultPageState extends State<VaultPage> {
           child: Padding(
             padding: const EdgeInsets.all(32),
             child: Column(children: [
-              const Icon(Icons.inventory_2_outlined, size: 40, color: Brand.slate),
+              Icon(Icons.inventory_2_outlined, size: 40, color: t.colorScheme.onSurfaceVariant),
               const SizedBox(height: 8),
               Text(_query.isNotEmpty
                   ? 'Nothing in the vault matches "$_query".'
@@ -291,7 +291,7 @@ class _Tree extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final o = overview;
-    Widget count(int n) => Text('$n', style: t.textTheme.labelMedium?.copyWith(color: Brand.slate));
+    Widget count(int n) => Text('$n', style: t.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700));
     return SectionCard(
       title: 'Categories',
       icon: Icons.account_tree_outlined,

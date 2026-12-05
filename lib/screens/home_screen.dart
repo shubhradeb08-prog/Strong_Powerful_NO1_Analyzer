@@ -254,8 +254,11 @@ class _Logo extends StatelessWidget {
     final mark = Container(
       width: 40,
       height: 40,
-      decoration: BoxDecoration(gradient: Brand.heroGradient, borderRadius: BorderRadius.circular(12)),
-      child: const Icon(Icons.document_scanner_rounded, color: Brand.gold, size: 24),
+      decoration: BoxDecoration(
+          gradient: Brand.heroGradient,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Brand.gold.withValues(alpha: 0.6))),
+      child: const Icon(Icons.document_scanner_rounded, color: Brand.goldLight, size: 24),
     );
     if (!extended) return mark;
     final t = Theme.of(context);
@@ -263,8 +266,8 @@ class _Logo extends StatelessWidget {
       mark,
       const SizedBox(width: 10),
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Document', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.1)),
-        Text('Analyzer', style: t.textTheme.titleMedium?.copyWith(color: Brand.gold, fontWeight: FontWeight.w800,
+        Text('Document', style: t.textTheme.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w800, height: 1.1)),
+        Text('Analyzer', style: t.textTheme.titleMedium?.copyWith(color: Brand.goldLight, fontWeight: FontWeight.w800,
             height: 1.1)),
       ]),
     ]);

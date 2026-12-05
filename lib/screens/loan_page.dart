@@ -436,14 +436,14 @@ class _RowTile extends StatelessWidget {
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
-      leading: Tooltip(message: word, child: Icon(icon, color: color)),
+      leading: Tooltip(message: word, child: Icon(icon, color: readable(context, color))),
       title: Row(children: [
         Text(row.label, style: const TextStyle(fontWeight: FontWeight.w600)),
         if (!row.required) Text('  optional', style: t.textTheme.labelSmall),
       ]),
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (row.value != null) SelectableText(row.value!, style: t.textTheme.bodyMedium),
-        if (row.note != null) Text(row.note!, style: TextStyle(color: color)),
+        if (row.note != null) Text(row.note!, style: TextStyle(color: readable(context, color))),
       ]),
       trailing: src == null
           ? null
@@ -465,7 +465,7 @@ class _AmountTile extends StatelessWidget {
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
-      leading: Tooltip(message: word, child: Icon(icon, color: color)),
+      leading: Tooltip(message: word, child: Icon(icon, color: readable(context, color))),
       title: Text('"${a.words}"'),
       subtitle: Text([
         if (a.wordsAmount != null) 'Words = ${a.wordsAmount}',
@@ -602,7 +602,7 @@ class FillReportDialog extends StatelessWidget {
           if (r.unknown.isNotEmpty)
             ListTile(
               dense: true,
-              leading: const Icon(Icons.help_outline, color: Brand.slate),
+              leading: const Icon(Icons.help_outline),
               title: Text('Not a known field, left as is: ${r.unknown.map((u) => '{{$u}}').join(', ')}'),
             ),
         ]),

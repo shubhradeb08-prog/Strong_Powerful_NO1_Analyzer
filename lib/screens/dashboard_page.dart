@@ -159,7 +159,7 @@ class _Hero extends StatelessWidget {
     final t = Theme.of(context);
     final online = state.serviceOnline;
     final ocr = state.localOcr;
-    final white70 = Colors.white.withValues(alpha: 0.78);
+    final white70 = Colors.white.withValues(alpha: 0.88);
     final (statusIcon, statusText) = switch (online) {
       true => (
           Icons.check_circle_rounded,
@@ -177,7 +177,12 @@ class _Hero extends StatelessWidget {
     };
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(gradient: Brand.heroGradient, borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(
+        gradient: Brand.heroGradient,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: Brand.gold.withValues(alpha: 0.45)),
+        boxShadow: [BoxShadow(color: Brand.navyDeep.withValues(alpha: 0.25), blurRadius: 24, offset: const Offset(0, 10))],
+      ),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -229,7 +234,9 @@ class _Hero extends StatelessWidget {
               ),
             ] else
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: Brand.gold, foregroundColor: Brand.navy,
+                style: FilledButton.styleFrom(backgroundColor: Brand.gold, foregroundColor: Brand.navyDeep,
+                    disabledBackgroundColor: Colors.white.withValues(alpha: 0.16),
+                    disabledForegroundColor: Colors.white.withValues(alpha: 0.72),
                     padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18)),
                 onPressed: online == true ? onAnalyse : null,
                 icon: const Icon(Icons.add_rounded),
@@ -258,8 +265,8 @@ class _Action extends StatelessWidget {
       leading: Container(
         width: 40,
         height: 40,
-        decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-        child: Icon(icon, color: color, size: 22),
+        decoration: BoxDecoration(color: tint(context, color), borderRadius: BorderRadius.circular(12)),
+        child: Icon(icon, color: readable(context, color), size: 22),
       ),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Text(subtitle),
