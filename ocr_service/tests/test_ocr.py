@@ -36,7 +36,7 @@ class StubReader:
         self.exc = exc
         self.calls = 0
 
-    def readtext(self, image, detail=1, paragraph=False):
+    def readtext(self, image, detail=1, paragraph=False, **kw):
         self.calls += 1
         if self.exc:
             raise self.exc

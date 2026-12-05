@@ -3,3 +3,6 @@
 #   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 # Verified on Python 3.13 (2026-12-02): easyocr 1.7.2, torch 2.15.0, torchvision 0.29.2
 easyocr==1.7.2
+# Second reader of weak Bengali lines (needs the tesseract program and ben.traineddata;
+# the Windows installer bundles both). Verified 2026-12-05: pytesseract 0.3.13, Tesseract 5.3.4.
+pytesseract==0.3.13

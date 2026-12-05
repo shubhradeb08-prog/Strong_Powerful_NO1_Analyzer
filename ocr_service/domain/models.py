@@ -221,6 +221,8 @@ class Page(BaseModel):
     rotation_deg: int = 0  # rotation applied from EXIF / PDF metadata
     orientation_tier: ConfidenceTier = ConfidenceTier.UNKNOWN
     deskew_angle_deg: Optional[float] = None
+    enhanced_ref: Optional[str] = None  # cleaned-up image the text was read from (same coordinates)
+    enhancement: list[str] = Field(default_factory=list)  # clean-up steps applied before reading
     has_text_layer: bool = False
     is_blank: Optional[bool] = None
     quality: Optional[QualityMetrics] = None
@@ -237,12 +239,21 @@ class FieldValueType(str, Enum):
     CHECKBOX = "checkbox"
 
 
+class FieldSuggestion(BaseModel):
+    """A spelling the app thinks is likelier, with why. Applied only when a person accepts it."""
+
+    value: str
+    reason: str
+    source: str  # "english_name" | "other_reading" | "name_list"
+
+
 class ExtractedField(BaseModel):
     """A label -> value pair found on a form. Never inferred without a source region."""
 
     id: str
     page_index: int
     label: str
+    key: Optional[str] = None  # standard name when the label is a known one, e.g. "date_of_birth"
     value: Optional[str] = None  # exactly as read; None when no value was found
     value_type: FieldValueType = FieldValueType.TEXT
     normalized_value: Optional[str] = None  # e.g. Bengali digits -> ASCII, ISO date
@@ -252,6 +263,8 @@ class ExtractedField(BaseModel):
     bbox: Optional[BBox] = None
     tier: ConfidenceTier = ConfidenceTier.UNKNOWN
     warnings: list[str] = Field(default_factory=list)
+    suggestion: Optional[FieldSuggestion] = None
+    human_verified: bool = False
 
 
 class Correction(BaseModel):
@@ -298,6 +311,8 @@ class DocumentResult(BaseModel):
 
 class ProcessingOptions(BaseModel):
     render_dpi: int = Field(default=200, ge=72, le=600)
+    auto_enhance: bool = True  # clean up scans and photos before reading (several passes on weak pages)
+    adjustments: Optional[dict[str, Any]] = None  # the user's own image settings (Adjust panel)
     generate_variants: bool = True
     detect_layout: bool = True
     extract_fields: bool = True

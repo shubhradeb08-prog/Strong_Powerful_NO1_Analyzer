@@ -1,11 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../providers/app_state.dart';
+import 'package:flutter/services.dart';
+
 import '../services/api_client.dart';
+import '../services/problem_report.dart';
+import '../widgets/gemini_key_card.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.state});
+  const SettingsScreen({super.key, required this.state, this.embedded = false});
   final AppState state;
+
+  /// True when shown as a tab of the main window (no back arrow).
+  final bool embedded;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -47,7 +54,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final s = widget.state;
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: const Text('Settings'), automaticallyImplyLeading: !widget.embedded),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Text('Analysis service address', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 8),
@@ -75,7 +82,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: Text('${p.configured ? 'Ready' : 'Not set up'} · ${p.message}\n${p.retention}'),
             isThreeLine: true,
           ),
+        const SizedBox(height: 12),
+        if (s.serviceOnline == true) GeminiKeyCard(state: s),
         const Divider(height: 32),
+        ListTile(
+          leading: const Icon(Icons.bug_report_outlined),
+          title: const Text('Copy problem report'),
+          subtitle: const Text('Copies versions, reader status and the service log (no document text, no keys) '
+              'so you can paste it into a message.'),
+          onTap: () => copyProblemReport(context, s),
+        ),
         ListTile(
           leading: const Icon(Icons.delete_forever_outlined),
           title: const Text('Delete all stored documents'),
@@ -85,4 +101,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ]),
     );
   }
+}
+
+/// Builds the problem report, copies it, and confirms.
+Future<void> copyProblemReport(BuildContext context, AppState s) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final text = await buildProblemReport(s.api, s.launcher);
+  await Clipboard.setData(ClipboardData(text: text));
+  messenger.showSnackBar(const SnackBar(content: Text('Problem report copied. Paste it into your message.')));
 }

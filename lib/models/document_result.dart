@@ -116,6 +116,8 @@ class PageResult {
   final bool hasTextLayer;
   final bool? isBlank;
   final bool hasImage;
+  final bool hasEnhanced;
+  final List<String> enhancement;
   final double? deskewAngle;
   final QualityMetrics? quality;
   final List<Issue> issues;
@@ -127,6 +129,8 @@ class PageResult {
     required this.hasTextLayer,
     required this.isBlank,
     required this.hasImage,
+    this.hasEnhanced = false,
+    this.enhancement = const [],
     required this.deskewAngle,
     required this.quality,
     required this.issues,
@@ -139,6 +143,8 @@ class PageResult {
         hasTextLayer: j['has_text_layer'] == true,
         isBlank: j['is_blank'] as bool?,
         hasImage: j['rendered_ref'] != null,
+        hasEnhanced: j['enhanced_ref'] != null,
+        enhancement: (j['enhancement'] as List? ?? const []).map((e) => e.toString()).toList(),
         deskewAngle: _d(j['deskew_angle_deg']),
         quality: j['quality'] == null ? null : QualityMetrics.fromJson(j['quality'] as Map<String, dynamic>),
         issues: _list(j['issues'], Issue.fromJson),
@@ -155,8 +161,12 @@ class ExtractedField {
   final int pageIndex;
   final Tier tier;
   final List<String> warnings;
+  final String? key;
+  final String? suggestion, suggestionReason;
+  final bool humanVerified;
   ExtractedField(this.id, this.label, this.valueType, this.value, this.normalizedValue, this.valid,
-      this.pageIndex, this.tier, this.warnings);
+      this.pageIndex, this.tier, this.warnings,
+      [this.key, this.suggestion, this.suggestionReason, this.humanVerified = false]);
   factory ExtractedField.fromJson(Map<String, dynamic> j) => ExtractedField(
         _s(j['id']),
         _s(j['label']),
@@ -167,6 +177,10 @@ class ExtractedField {
         (j['page_index'] as int?) ?? 0,
         tierFrom(j['tier'] as String?),
         (j['warnings'] as List? ?? const []).map((e) => e.toString()).toList(),
+        j['key'] as String?,
+        (j['suggestion'] as Map?)?['value'] as String?,
+        (j['suggestion'] as Map?)?['reason'] as String?,
+        j['human_verified'] == true,
       );
 }
 

@@ -48,6 +48,8 @@ def test_docx_decompression_limit(settings):
     ("C:\\Users\\x\\scan.pdf", "scan.pdf"),
     ("..", "document"),
     ("bad<>|name.png", "bad_name.png"),
+    ("ঋণ আবেদন ফরম.pdf", "ঋণ আবেদন ফরম.pdf"),
+    ("tab\tand\nnewline.pdf", "tab_and_newline.pdf"),
 ])
 def test_safe_display_name(name, expected):
     assert safe_display_name(name) == expected
