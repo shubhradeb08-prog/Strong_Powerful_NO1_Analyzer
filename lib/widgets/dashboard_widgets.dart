@@ -110,11 +110,11 @@ class ActivityChart extends StatelessWidget {
                       child: Container(
                         decoration: BoxDecoration(
                           gradient: i == timeline.length - 1
-                              ? const LinearGradient(colors: [Brand.gold, Color(0xFFE6C766)],
+                              ? const LinearGradient(colors: [Brand.gold, Brand.goldLight],
                                   begin: Alignment.bottomCenter, end: Alignment.topCenter)
                               : LinearGradient(
                                   colors: t.brightness == Brightness.dark
-                                      ? const [Color(0xFF2B4C8C), Color(0xFF6E93E0)]
+                                      ? const [Color(0xFF7A2638), Color(0xFFC5677A)]
                                       : const [Brand.navy, Brand.blue],
                                   begin: Alignment.bottomCenter, end: Alignment.topCenter),
                           borderRadius: BorderRadius.circular(6),

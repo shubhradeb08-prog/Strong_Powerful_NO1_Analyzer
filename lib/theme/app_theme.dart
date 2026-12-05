@@ -2,13 +2,14 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-/// Brand colours: midnight navy with a warm gold accent, like a private-banking statement.
+/// Brand colours: deep maroon with an olive green accent. (Names kept for older code:
+/// `navy` is the maroon, `gold` the olive.)
 class Brand {
-  static const navy = Color(0xFF0B1F44);
-  static const navyDeep = Color(0xFF071430);
-  static const blue = Color(0xFF2557D6);
-  static const gold = Color(0xFFC9A227);
-  static const goldLight = Color(0xFFE6C766);
+  static const navy = Color(0xFF6B1A2C);
+  static const navyDeep = Color(0xFF2E0A13);
+  static const blue = Color(0xFFA33A52);
+  static const gold = Color(0xFF9AAA3E);
+  static const goldLight = Color(0xFFC5D27E);
   static const green = Color(0xFF1E9E6A);
   static const amber = Color(0xFFE8A317);
   static const red = Color(0xFFD64545);
@@ -17,15 +18,15 @@ class Brand {
   static const teal = Color(0xFF0E9AA7);
 
   static const heroGradient = LinearGradient(
-    colors: [Color(0xFF071430), Color(0xFF0F2A5C), Color(0xFF173B7D)],
+    colors: [Color(0xFF2E0A13), Color(0xFF5A1626), Color(0xFF7E2237)],
     stops: [0, 0.55, 1],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
-  /// The side menu is midnight navy in both light and dark mode.
-  static const sidebar = Color(0xFF0A1A3A);
-  static const sidebarText = Color(0xFFC9D3E6);
+  /// The side menu is deep maroon in both light and dark mode.
+  static const sidebar = Color(0xFF3A0D18);
+  static const sidebarText = Color(0xFFEAD9DD);
 }
 
 /// [c] adjusted so text and icons drawn in it stay easy to read on the current background:
@@ -48,10 +49,10 @@ class _Palette {
   const _Palette(this.bg, this.card, this.border, this.text, this.muted, this.primary, this.onPrimary, this.input);
 }
 
-const _light = _Palette(Color(0xFFF3F5F9), Colors.white, Color(0xFFD9E0EB), Color(0xFF0F172A), Color(0xFF3E4A5E),
+const _light = _Palette(Color(0xFFF6F4EC), Colors.white, Color(0xFFE0D9C8), Color(0xFF24161A), Color(0xFF55474B),
     Brand.navy, Colors.white, Colors.white);
-const _dark = _Palette(Color(0xFF0A0F1D), Color(0xFF131B2E), Color(0xFF2B3753), Color(0xFFF1F4F9), Color(0xFFB7C3D7),
-    Brand.goldLight, Color(0xFF1B1405), Color(0xFF182238));
+const _dark = _Palette(Color(0xFF150C0F), Color(0xFF221519), Color(0xFF45303A), Color(0xFFF5EFF0), Color(0xFFCFC0C4),
+    Brand.goldLight, Color(0xFF1B2005), Color(0xFF2A1A1F));
 
 ThemeData buildTheme(Brightness b) {
   final dark = b == Brightness.dark;
@@ -61,7 +62,7 @@ ThemeData buildTheme(Brightness b) {
     brightness: b,
     primary: p.primary,
     onPrimary: p.onPrimary,
-    secondary: dark ? const Color(0xFF9DBBFF) : const Color(0xFF9A7116),
+    secondary: dark ? const Color(0xFFE3A3B2) : const Color(0xFF55611C),
     surface: p.bg,
     onSurface: p.text,
     onSurfaceVariant: p.muted,
@@ -70,8 +71,8 @@ ThemeData buildTheme(Brightness b) {
     surfaceContainerLowest: p.card,
     surfaceContainerLow: p.card,
     surfaceContainer: p.card,
-    surfaceContainerHigh: dark ? const Color(0xFF1A2339) : const Color(0xFFF7F9FC),
-    surfaceContainerHighest: dark ? const Color(0xFF212B44) : const Color(0xFFEDF1F7),
+    surfaceContainerHigh: dark ? const Color(0xFF2A1A1F) : const Color(0xFFFAF8F2),
+    surfaceContainerHighest: dark ? const Color(0xFF332127) : const Color(0xFFEFEADF),
   );
   final base = ThemeData(colorScheme: scheme, useMaterial3: true, brightness: b);
   final text = base.textTheme.apply(bodyColor: p.text, displayColor: p.text);
@@ -139,7 +140,7 @@ ThemeData buildTheme(Brightness b) {
       style: OutlinedButton.styleFrom(
         foregroundColor: dark ? p.text : Brand.navy,
         disabledForegroundColor: disabledFg,
-        side: BorderSide(color: dark ? const Color(0xFF3B4866) : const Color(0xFFB9C3D4)),
+        side: BorderSide(color: dark ? const Color(0xFF5A4048) : const Color(0xFFC9BBB0)),
         textStyle: const TextStyle(fontWeight: FontWeight.w600),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -147,7 +148,7 @@ ThemeData buildTheme(Brightness b) {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: dark ? Brand.goldLight : const Color(0xFF173B7D),
+        foregroundColor: dark ? Brand.goldLight : const Color(0xFF55611C),
         textStyle: const TextStyle(fontWeight: FontWeight.w600),
       ),
     ),
