@@ -194,9 +194,13 @@ class DocumentResult {
   final List<ExtractedField> fields;
   final int corrections;
 
+  /// The uploaded name, once the person accepted a new one.
+  final String? renamedFrom;
+
   DocumentResult({
     required this.documentId,
     required this.filename,
+    this.renamedFrom,
     required this.mediaType,
     required this.status,
     required this.pageCount,
@@ -212,6 +216,7 @@ class DocumentResult {
   factory DocumentResult.fromJson(Map<String, dynamic> j) => DocumentResult(
         documentId: _s(j['document_id']),
         filename: _s(j['filename']),
+        renamedFrom: j['renamed_from'] as String?,
         mediaType: _s(j['media_type']),
         status: _s(j['status']),
         pageCount: (j['page_count'] as int?) ?? 0,
@@ -257,4 +262,15 @@ class ProviderInfo {
         j['configured'] == true,
         j['supports_handwriting'] == true,
       );
+}
+
+
+/// A file name suggested from the document's type and key topic.
+class NameSuggestion {
+  final String name, kind, strength;
+  final List<String> why;
+  const NameSuggestion(this.name, this.kind, this.strength, this.why);
+  factory NameSuggestion.fromJson(Map<String, dynamic> j) => NameSuggestion(
+      j['name'].toString(), (j['kind'] ?? '').toString(), (j['strength'] ?? '').toString(),
+      (j['why'] as List? ?? const []).map((e) => e.toString()).toList());
 }

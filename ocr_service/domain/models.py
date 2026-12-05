@@ -287,6 +287,7 @@ class DocumentResult(BaseModel):
     schema_version: str = SCHEMA_VERSION
     document_id: str
     filename: str
+    renamed_from: Optional[str] = None  # the uploaded name, once the person accepted a new name
     media_type: str
     size_bytes: int
     sha256: str

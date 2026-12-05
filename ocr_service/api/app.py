@@ -41,6 +41,10 @@ class ConvertIn(BaseModel):
     to: str = "auto"  # "bijoy" (SutonnyMJ), "unicode", or "auto" (whichever the text is not)
 
 
+class RenameIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
 class FieldValueIn(BaseModel):
     value: Optional[str] = None  # empty: use the field's suggestion
 
@@ -325,6 +329,45 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         storage.save_result(res)
         return {"ok": True, "field": f.model_dump()}
 
+    from ..vault.store import VaultStore
+
+    vault = VaultStore(settings.data_dir / "_vault")
+
+    @app.get("/documents/{document_id}/suggest-name")
+    def suggest_doc_name(document_id: str):
+        """A name from the document's type and key topic (circulars: topic + ref + date + regulator ref)."""
+        from ..naming import suggest_name
+
+        res = _doc(document_id)
+        return suggest_name(res, vault.categories())
+
+    @app.post("/documents/{document_id}/name")
+    def rename_doc(document_id: str, body: RenameIn):
+        """Rename the document in the app. The stored original file is not changed."""
+        from ..naming import safe_name
+
+        res = _doc(document_id)
+        ext = ("." + res.filename.rsplit(".", 1)[1]) if "." in res.filename else ""
+        name = body.name.strip()
+        if ext and not name.lower().endswith(ext.lower()):
+            name += ext
+        name = safe_name(name[: -len(ext)] if ext else name, ext)
+        if res.renamed_from is None:
+            res.renamed_from = res.filename
+        res.filename = name
+        storage.save_result(res)
+        return {"ok": True, "filename": name, "renamed_from": res.renamed_from}
+
+    @app.get("/documents/{document_id}/original")
+    def original_file(document_id: str):
+        """The uploaded file, unchanged, offered under the document's current name."""
+        res = _doc(document_id)
+        try:
+            path = storage.resolve_ref(res.original_ref)
+        except StorageError:
+            raise HTTPException(400, "bad reference")
+        return FileResponse(path, media_type=res.media_type, filename=res.filename)
+
     @app.get("/documents/{document_id}/export/{fmt}")
     def export(document_id: str, fmt: str, bengali_font: str = "unicode"):
         res = _doc(document_id)
@@ -497,10 +540,9 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
 
         return {"query": q, "results": search(results(), q, limit=max(1, min(limit, 200)))}
 
-    from ..vault.store import VaultStore
     from .vault_routes import register as register_vault_routes
 
-    register_vault_routes(app, VaultStore(settings.data_dir / "_vault"), _doc, _summaries)
+    register_vault_routes(app, vault, _doc, _summaries)
 
     @app.delete("/documents")
     def purge(confirm: bool = False):

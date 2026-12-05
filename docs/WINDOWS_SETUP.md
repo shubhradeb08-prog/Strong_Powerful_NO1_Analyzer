@@ -111,7 +111,26 @@ The English name helps even when the Bengali line is badly worn: if `Name:` read
 (two words read as one, such as "KARIMHASAN", are split), the Bengali spelling is suggested from it.
 About 450 common Bangladeshi name words are known, including মৃত / মরহুম before a parent's name.
 Misread labels such as "যাতা" (মাতা) or "IDNQ" (ID NO) are still recognised, and a date with a misread
-month gets a suggestion when another reading or a one-letter fix gives a valid date.
+month gets a suggestion when another reading or a one-letter fix gives a valid date. Letters often
+confused on worn cards (ফ/শ, জ/ত/গ, র/ব, ম/য, ন/ল, ল/প, ূ/ৃ) count as half a change when a name is
+matched, and an ID or mobile number gets a suggestion when another reading of the same line gives a
+number one or two digits different with clearly more confidence.
+
+## Names from the contents
+
+After a document is read, a strip above the page shows a **Suggested name** with the reason:
+
+- Any document: its type and key detail, for example `Loan application - Karim Hasan - 04-12-2026.pdf`
+  or `National ID card - KARIM HASAN.jpg` (an ID card name never includes the birth date).
+- A circular, office order or notice: subject + its own reference (স্মারক / সূত্র / Ref) + issue date,
+  and the regulator's circular it follows, for example
+  `কৃষি ও পল্লী ঋণ নীতিমালা বাস্তবায়ন - Ref প্রকা-ঋণ-২০২৬-১৪৫ - 05-12-2026 (BB ACSPD Circular No. 04 - 02-12-2026).pdf`.
+  A Bangladesh Bank circular itself is named by its own number: `... - BB BRPD Circular No. 12 - 10-03-2026.pdf`.
+
+Press **Use this name**, or **Edit** to change it first (the rename button in the top bar does the same at
+any time). Tick **Also save a copy of the original file with this name** to save the uploaded file again
+under the new name. The file you uploaded is never renamed or changed. Dates are written day-month-year;
+Bangla-calendar dates are not converted. The vault has a **Circulars and instructions** category for these.
 
 ## SutonnyMJ (Bijoy) and Unicode Bengali
 

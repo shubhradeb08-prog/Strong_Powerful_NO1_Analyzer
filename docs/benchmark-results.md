@@ -130,7 +130,10 @@ mother's label read as "যাতা" and "IDNQ". The text read did not change (
 | father | one word misread | still wrong: the misread word is not near a name word |
 | ID number | one digit misread | still wrong |
 
-Fields right: 0 of 6 before, 4 of 6 with suggestions. The synthetic benchmark is unchanged (mean CER
+Fields right: 0 of 6 before, 4 of 6 with suggestions in v0.1.15, **6 of 6 with suggestions in v0.1.16**:
+common Bengali letter mix-ups on worn cards (ফ/শ, জ/ত, র/ব, ম/য, ন/ল …) now count as half a change, so
+the father's misread word gets the right name, and the ID number gets the more confident reading of the
+same line from the page's second pass. The user's first card is unchanged (CER 0.09). The synthetic benchmark is unchanged (mean CER
 0.0116, same text in every case). A worn digit or a name the list does not know still needs checking
 by eye or the Cloud check.
 

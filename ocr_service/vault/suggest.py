@@ -61,7 +61,8 @@ def _person(res: DocumentResult) -> Optional[str]:
     for key in ("name", "name_bn"):
         for f in res.fields:
             if f.key == key and f.value and f.value.strip():
-                return " ".join(f.value.split())[:60]
+                v = f.suggestion.value if f.suggestion and not f.human_verified else f.value  # likelier spelling
+                return " ".join(v.split())[:60]
     return None
 
 

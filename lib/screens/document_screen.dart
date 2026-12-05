@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../exports/export_service.dart';
@@ -30,6 +31,8 @@ class _DocumentScreenState extends State<DocumentScreen> {
   bool _boxes = true;
   bool _cleaned = false;
   int _imageVersion = 0;
+  NameSuggestion? _name;
+  bool _nameAsked = false, _nameDismissed = false;
 
   @override
   void initState() {
@@ -49,8 +52,53 @@ class _DocumentScreenState extends State<DocumentScreen> {
           _selected = d.allRegions.where((r) => r.id == _selected!.id).firstOrNull;
         }
       });
+      if (!_nameAsked && d.renamedFrom == null && d.status == 'completed') {
+        _nameAsked = true;
+        try {
+          final n = await widget.api.suggestName(widget.documentId);
+          if (mounted && n.name != d.filename) setState(() => _name = n);
+        } on ApiException {
+          // a name suggestion is optional
+        }
+      }
     } on ApiException catch (e) {
       setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _useName(String name) async {
+    try {
+      final stored = await widget.api.renameDocument(widget.documentId, name);
+      _snack('Renamed to "$stored". The original file is kept as it was.');
+      setState(() => _nameDismissed = true);
+      await widget.state.refresh();
+      await _load();
+    } on ApiException catch (e) {
+      _snack(e.message);
+    }
+  }
+
+  Future<void> _rename() async {
+    NameSuggestion? n = _name;
+    if (n == null) {
+      try {
+        n = await widget.api.suggestName(widget.documentId);
+      } on ApiException {
+        n = null;
+      }
+    }
+    if (!mounted) return;
+    final r = await showDialog<(String, bool)>(
+        context: context, builder: (_) => RenameDialog(current: _doc!.filename, suggestion: n));
+    if (r == null) return;
+    await _useName(r.$1);
+    if (r.$2 && mounted) {
+      try {
+        final bytes = await widget.api.originalFile(widget.documentId);
+        await FilePicker.saveFile(dialogTitle: 'Save a renamed copy', fileName: _doc!.filename, bytes: bytes);
+      } on ApiException catch (e) {
+        _snack(e.message);
+      }
     }
   }
 
@@ -189,6 +237,11 @@ class _DocumentScreenState extends State<DocumentScreen> {
           if (canCloud)
             TextButton.icon(onPressed: _cloudCheck, icon: const Icon(Icons.cloud_sync_outlined),
                 label: const Text('Cloud check')),
+          IconButton(
+              key: const Key('renameButton'),
+              tooltip: 'Rename from its contents',
+              onPressed: _rename,
+              icon: const Icon(Icons.drive_file_rename_outline)),
           PopupMenuButton<ExportFormat>(
             tooltip: 'Export',
             icon: const Icon(Icons.download_outlined),
@@ -211,20 +264,30 @@ class _DocumentScreenState extends State<DocumentScreen> {
           onSetField: _setField,
         );
         final viewer = _viewer(d);
+        final banner = _name != null && !_nameDismissed && d.renamedFrom == null
+            ? _NameBanner(
+                suggestion: _name!,
+                onUse: () => _useName(_name!.name),
+                onEdit: _rename,
+                onDismiss: () => setState(() => _nameDismissed = true))
+            : null;
+        Widget body;
         if (wide) {
-          return Row(children: [
+          body = Row(children: [
             Expanded(child: viewer),
             const VerticalDivider(width: 1),
             SizedBox(width: 440, child: side),
           ]);
+        } else {
+          body = DefaultTabController(
+            length: 2,
+            child: Column(children: [
+              const TabBar(tabs: [Tab(text: 'Page'), Tab(text: 'Details')]),
+              Expanded(child: TabBarView(children: [viewer, side])),
+            ]),
+          );
         }
-        return DefaultTabController(
-          length: 2,
-          child: Column(children: [
-            const TabBar(tabs: [Tab(text: 'Page'), Tab(text: 'Details')]),
-            Expanded(child: TabBarView(children: [viewer, side])),
-          ]),
-        );
+        return banner == null ? body : Column(children: [banner, Expanded(child: body)]);
       }),
     );
   }
@@ -542,5 +605,100 @@ class _Issues extends StatelessWidget {
           subtitle: Text(i.pageIndex != null ? 'Page ${i.pageIndex! + 1} · ${i.code}' : i.code),
         ),
     ]);
+  }
+}
+
+
+/// "Suggested name" strip shown once after a document is read.
+class _NameBanner extends StatelessWidget {
+  const _NameBanner({required this.suggestion, required this.onUse, required this.onEdit, required this.onDismiss});
+  final NameSuggestion suggestion;
+  final VoidCallback onUse, onEdit, onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Material(
+      key: const Key('nameBanner'),
+      color: t.colorScheme.surfaceContainerHigh,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Row(children: [
+          Icon(Icons.drive_file_rename_outline, color: t.colorScheme.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(suggestion.kind == 'circular' ? 'Suggested name (circular)' : 'Suggested name',
+                  style: t.textTheme.labelMedium),
+              SelectableText(suggestion.name, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+              if (suggestion.why.isNotEmpty)
+                Text(suggestion.why.join(' '), style: t.textTheme.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(key: const Key('useNameButton'), onPressed: onUse, child: const Text('Use this name')),
+          const SizedBox(width: 6),
+          OutlinedButton(onPressed: onEdit, child: const Text('Edit')),
+          IconButton(tooltip: 'Not now', onPressed: onDismiss, icon: const Icon(Icons.close)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Edit the suggested name; optionally also save a renamed copy of the original file.
+class RenameDialog extends StatefulWidget {
+  const RenameDialog({super.key, required this.current, this.suggestion});
+  final String current;
+  final NameSuggestion? suggestion;
+
+  @override
+  State<RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<RenameDialog> {
+  late final TextEditingController _c = TextEditingController(text: widget.suggestion?.name ?? widget.current);
+  bool _copy = false;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final s = widget.suggestion;
+    return AlertDialog(
+      title: const Text('Rename document'),
+      content: SizedBox(
+        width: 560,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Now: ${widget.current}', style: t.textTheme.bodySmall),
+          const SizedBox(height: 8),
+          TextField(key: const Key('renameField'), controller: _c, autofocus: true, maxLines: 2, minLines: 1),
+          if (s != null && s.why.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('Why this name', style: t.textTheme.labelMedium),
+            for (final w in s.why) Text('• $w', style: t.textTheme.bodySmall),
+          ],
+          const SizedBox(height: 6),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _copy,
+            onChanged: (v) => setState(() => _copy = v ?? false),
+            title: const Text('Also save a copy of the original file with this name'),
+            subtitle: const Text('Your original file stays where it is, unchanged.'),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+            onPressed: _c.text.trim().isEmpty ? null : () => Navigator.pop(context, (_c.text.trim(), _copy)),
+            child: const Text('Rename')),
+      ],
+    );
   }
 }

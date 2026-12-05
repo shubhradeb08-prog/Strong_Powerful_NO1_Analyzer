@@ -34,14 +34,27 @@ def _is_latin(s: str) -> bool:
     return bool(letters) and sum(ord(c) < 128 for c in letters) / len(letters) >= 0.7
 
 
-def distance(a: str, b: str) -> int:
-    """Edit distance between two words (letters and signs count separately)."""
+# Bengali letters seen confused with each other on real worn NID cards (bold card font, photocopies):
+# জ read as গ or ত, ফ as শ, র as ব, ম as য, ন as ল, ল as প, ূ as ৃ. Such a swap counts as half a change.
+_CONFUSED = {frozenset(p) for p in [("জ", "গ"), ("জ", "ত"), ("ফ", "শ"), ("র", "ব"), ("ম", "য"), ("ন", "ল"),
+                                    ("ল", "প"), ("ূ", "ৃ")]}
+
+
+def _sub(ca: str, cb: str) -> float:
+    if ca == cb:
+        return 0.0
+    return 0.5 if frozenset((ca, cb)) in _CONFUSED else 1.0
+
+
+def distance(a: str, b: str) -> float:
+    """Edit distance between two words (letters and signs count separately; a commonly confused
+    Bengali letter pair counts half)."""
     a, b = _nfc(a), _nfc(b)
-    prev = list(range(len(b) + 1))
+    prev = [float(x) for x in range(len(b) + 1)]
     for i, ca in enumerate(a, 1):
-        cur = [i]
+        cur = [float(i)]
         for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + _sub(ca, cb)))
         prev = cur
     return prev[-1]
 
@@ -81,7 +94,7 @@ def nearest_name_word(word: str) -> Optional[str]:
     return _case(best, w, latin)
 
 
-def _resolve(part: str) -> Optional[tuple[str, int]]:
+def _resolve(part: str) -> Optional[tuple[str, float]]:
     """(common name word, letters changed) for one part of a word, or None."""
     if len(part) < 2:
         return None
@@ -101,7 +114,7 @@ def split_joined(word: str) -> Optional[list[str]]:
     if len(w) < 5 or _known(w):
         return None
     limit = (1 if len(w) <= 10 else 2) if _is_latin(w) else (1 if len(w) < 8 else 2)
-    found: dict[tuple[str, str], int] = {}
+    found: dict[tuple[str, str], float] = {}
     for i in range(2, len(w) - 1):
         a, b = _resolve(w[:i]), _resolve(w[i:])
         if a and b and a[1] + b[1] <= limit:
@@ -322,6 +335,12 @@ def refine(page: Page, fields: list[ExtractedField]) -> list[ExtractedField]:
                 f.suggestion = s
                 f.warnings.append(f'Suggested reading: "{s.value}". {s.reason}')
             continue
+        if f.key in ("nid", "mobile", "account_no") and r is not None:
+            s = suggest_number(f.value, r.confidence or 0.0, r.candidates, f.key)
+            if s:
+                f.suggestion = s
+                f.warnings.append(f'Suggested reading: "{s.value}". {s.reason}')
+            continue
         if f.key not in NAME_KEYS:
             continue
         s = suggest_name(f, english, readings)
@@ -355,3 +374,28 @@ def suggest_date(value: str, other_readings: list[str]) -> Optional[FieldSuggest
                 return FieldSuggestion(value=" ".join(fixed.split()), source="date_check",
                                        reason=f'"{word}" is one letter away from the month "{near[0].title()}".')
     return None
+
+
+def suggest_number(value: str, conf: float, candidates, key: str) -> Optional[FieldSuggestion]:
+    """Another reading of the same line gives a different number of the right length, read more confidently."""
+    from .fields import to_ascii_digits
+
+    mine = re.sub(r"\D", "", to_ascii_digits(value))
+    ok_len = {"nid": (10, 13, 17), "mobile": (11, 13)}.get(key)
+    best = None
+    for c in candidates:
+        if not c.text or c.confidence is None or c.confidence <= conf + 0.1:
+            continue
+        digits = re.findall(r"\d[\d\s-]{6,}\d", to_ascii_digits(c.text))
+        for d in digits:
+            n = re.sub(r"\D", "", d)
+            close = len(n) == len(mine) and sum(1 for a, b in zip(mine, n) if a != b) <= 2  # a misread digit or two
+            if n != mine and close and (ok_len is None or len(n) in ok_len) \
+                    and (best is None or c.confidence > best[1]):
+                best = (n, c.confidence)
+    if best is None:
+        return None
+    diff = sum(1 for a, b in zip(mine, best[0]) if a != b)
+    return FieldSuggestion(value=best[0], source="other_reading",
+                           reason=f"Another reading of this line gives {best[0]} with more confidence "
+                                  f"({best[1]:.0%} against {conf:.0%}); {diff} digit(s) differ. Check against the card.")

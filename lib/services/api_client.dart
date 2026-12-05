@@ -151,6 +151,17 @@ class ApiClient {
     return j['job_id'] as String;
   }
 
+  Future<NameSuggestion> suggestName(String docId) async =>
+      NameSuggestion.fromJson((await _json(_http.get(_u('/documents/$docId/suggest-name')))) as Map<String, dynamic>);
+
+  /// Renames the document in the app; returns the name as stored (made safe for Windows).
+  Future<String> renameDocument(String docId, String name) async =>
+      ((await _json(_http.post(_u('/documents/$docId/name'), headers: _jsonHeaders, body: jsonEncode({'name': name}))))
+          as Map<String, dynamic>)['filename'] as String;
+
+  /// The uploaded file, unchanged.
+  Future<Uint8List> originalFile(String docId) => _bytes(_http.get(_u('/documents/$docId/original')), 'Download');
+
   Future<Uint8List> export(String docId, String fmt, {String? bengaliFont}) async {
     final r = await _http
         .get(_u('/documents/$docId/export/$fmt', bengaliFont == null ? null : {'bengali_font': bengaliFont}))

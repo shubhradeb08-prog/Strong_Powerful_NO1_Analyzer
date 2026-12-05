@@ -20,7 +20,8 @@ CARD = ["গণপ্রজাতন্ত্রী বাংলাদেশ স
 
 
 def test_name_words():
-    assert distance("আহযদ", "আহমদ") == 1
+    assert distance("আহযদ", "আহমদ") == 0.5  # ম/য: a common mix-up counts half
+    assert distance("আহকদ", "আহমদ") == 1
     assert nearest_name_word("আহযদ") == "আহমদ"
     assert nearest_name_word("রাজ্জক") == "রাজ্জাক"
     assert nearest_name_word("AHMAO") == "AHMAD"
@@ -124,3 +125,15 @@ def test_english_name_never_overrides_a_different_real_bengali_name():
     from ocr_service.forms.nid import _from_english
 
     assert _from_english("রহিমা বেগম", "KARIM HASAN") is None
+
+
+def test_common_letter_mixups_and_a_more_confident_number_reading():
+    from ocr_service.forms.nid import suggest_number
+
+    assert nearest_name_word("মশিত") == "মফিজ"  # ফ/শ and জ/ত are common mix-ups on worn cards
+    assert nearest_name_word("সাহেবা") == "সাহেরা"
+    cands = [TextCandidate(text="ID NO: 1234567899", confidence=0.75, provider_id="easyocr_local"),
+             TextCandidate(text="ID NO: 9999999999", confidence=0.9, provider_id="easyocr_local")]
+    s = suggest_number("1234567890", 0.47, cands, "nid")
+    assert s.value == "1234567899" and "1 digit" in s.reason  # 9999999999 differs too much to be a misread digit
+    assert suggest_number("1234567890", 0.8, cands[:1], "nid") is None  # not more confident
