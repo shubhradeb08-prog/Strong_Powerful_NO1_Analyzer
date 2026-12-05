@@ -153,7 +153,27 @@ class _AiBridgePageState extends State<AiBridgePage> {
         _set(b);
         _changed = _changed || updated.isNotEmpty;
       });
-      _snack(updated.isEmpty ? 'Nothing changed.' : '${updated.length} value(s) saved. The earlier reading is kept in the history.');
+      if (updated.isEmpty) {
+        _snack('Nothing changed: those values were already saved.');
+      } else if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: Text('${updated.length} value(s) saved'),
+            content: SizedBox(
+              width: 480,
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final k in updated) Text('• ${b.rows.where((r) => r.key == k).firstOrNull?.label ?? k}: ${values[k]}'),
+                const SizedBox(height: 12),
+                const Text('Where to find them: open the document, tab "Fields" (each one marked "Saved by you"). '
+                    'The card\'s line in the "Text" tab is corrected too, and Export (Word, Excel, PDF) and Loan tools '
+                    'use these values. Reading the card again keeps them.'),
+              ]),
+            ),
+            actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+          ),
+        );
+      }
     } on ApiException catch (e) {
       _snack(e.message);
     } finally {
@@ -345,6 +365,15 @@ class _AiBridgePageState extends State<AiBridgePage> {
                   onChanged: _pick[r.key] == null ? null : (v) => setState(() => v == true ? _use.add(r.key) : _use.remove(r.key)),
                 ),
                 Expanded(child: Text(r.label, style: t.textTheme.titleSmall)),
+                if (r.humanVerified) ...[
+                  Container(
+                    key: Key('aiSaved-${r.key}'),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(color: const Color(0xFF1565C0), borderRadius: BorderRadius.circular(8)),
+                    child: const Text('Saved ✓', style: TextStyle(color: Colors.white, fontSize: 11)),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Icon(status(r.status).$1, color: status(r.status).$2, size: 18),
                 const SizedBox(width: 4),
                 Text(status(r.status).$3, style: t.textTheme.labelMedium?.copyWith(color: status(r.status).$2)),

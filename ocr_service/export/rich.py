@@ -132,7 +132,7 @@ def to_docx(result: DocumentResult, bengali_font: str = "unicode") -> bytes:
             row = t.add_row().cells
             row[0].text = str(f.page_index + 1)
             _cell(row[1], f.label, mj)
-            _cell(row[2], f.value if f.value is not None else "(none)", mj)
+            _cell(row[2], f.display_value if f.value is not None else "(none)", mj)
             row[3].text = {True: "ok", False: "FAILED", None: ""}[f.valid] + (
                 f" ({'; '.join(f.warnings)})" if f.warnings else "")
             row[4].text = f.tier.value

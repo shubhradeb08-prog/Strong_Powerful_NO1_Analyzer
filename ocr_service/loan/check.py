@@ -176,7 +176,7 @@ def check_loan_file(docs: list[DocumentResult], template: dict) -> dict:
         else:
             status, note = "ok", None
         rows.append({"key": key, "label": label, "required": tf["required"], "status": status, "note": note,
-                     "value": best.field.value if best else None,
+                     "value": best.field.display_value if best else None,
                      "normalized_value": best.field.normalized_value if best else None,
                      "source": best.as_source() if best else None,
                      "others": [x.as_source() for x in found[1:6]]})
@@ -289,9 +289,9 @@ def merged_values(docs: Iterable[DocumentResult], template: Optional[dict] = Non
         found = sorted((Found(d, f) for d in docs for f in d.fields if f.value and _same_key(f, key, label)),
                        key=lambda x: x.score, reverse=True)
         if found:
-            out[key] = found[0].field.value
+            out[key] = found[0].field.display_value
             if key.startswith("custom:"):
-                out[label] = found[0].field.value
+                out[label] = found[0].field.display_value
     warnings: list[str] = []
     amt = parse_amount(out.get("loan_amount", "")) if out.get("loan_amount") else None
     mismatches = [c for d in docs for c in amount_checks(d) if c["status"] == "mismatch"]
@@ -304,5 +304,7 @@ def merged_values(docs: Iterable[DocumentResult], template: Optional[dict] = Non
         out.setdefault("amount_in_words", number_to_words_en(amt))
         out["amount_in_words_en"] = number_to_words_en(amt)
         out["amount_in_words_bn"] = number_to_words_bn(amt)
-    out["today"] = date.today().strftime("%d/%m/%Y")
+    from ..dates import fmt as fmt_date
+
+    out["today"] = fmt_date(date.today().isoformat())
     return out, warnings

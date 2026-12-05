@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator, computed_field
 
 SCHEMA_VERSION = "0.2.0"
 
@@ -265,6 +265,16 @@ class ExtractedField(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     suggestion: Optional[FieldSuggestion] = None
     human_verified: bool = False
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def display_value(self) -> Optional[str]:
+        """The value as the app writes it out: dates in the format chosen in Settings, else the value."""
+        if self.value_type == FieldValueType.DATE and self.valid and self.normalized_value:
+            from ..dates import fmt
+
+            return fmt(self.normalized_value)
+        return self.value
 
 
 class Correction(BaseModel):

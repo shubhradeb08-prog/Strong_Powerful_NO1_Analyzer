@@ -68,5 +68,7 @@ void main() {
     await tester.tap(find.byKey(const Key('acceptAi')));
     await tester.pumpAndSettle();
     expect(accepted, {'values': {'name_bn': 'করিম হাসান'}});
+    expect(find.text('1 value(s) saved'), findsOneWidget);
+    expect(find.textContaining('tab "Fields"'), findsOneWidget);
   });
 }

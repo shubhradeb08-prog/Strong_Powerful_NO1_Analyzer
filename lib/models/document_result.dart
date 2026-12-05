@@ -167,9 +167,13 @@ class ExtractedField {
 
   /// The text box (region) the value was read from.
   final String? valueRegionId;
+
+  /// The value as written out: dates in the format chosen in Settings.
+  final String? displayValue;
   ExtractedField(this.id, this.label, this.valueType, this.value, this.normalizedValue, this.valid,
       this.pageIndex, this.tier, this.warnings,
-      [this.key, this.suggestion, this.suggestionReason, this.humanVerified = false, this.valueRegionId]);
+      [this.key, this.suggestion, this.suggestionReason, this.humanVerified = false, this.valueRegionId,
+      this.displayValue]);
   factory ExtractedField.fromJson(Map<String, dynamic> j) => ExtractedField(
         _s(j['id']),
         _s(j['label']),
@@ -185,6 +189,7 @@ class ExtractedField {
         (j['suggestion'] as Map?)?['reason'] as String?,
         j['human_verified'] == true,
         j['value_region_id'] as String?,
+        j['display_value'] as String?,
       );
 }
 

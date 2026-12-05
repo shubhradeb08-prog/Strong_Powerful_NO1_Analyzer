@@ -23,6 +23,7 @@ from .domain.confidence import rank_for_review
 from .domain.models import (
     ConfidenceTier,
     DocumentResult,
+    ExtractedField,
     Issue,
     JobStatus,
     Page,
@@ -225,6 +226,7 @@ class Pipeline:
                             page.issues.append(Issue(code="fields_failed", severity=Severity.WARNING,
                                                      message="Form field extraction failed on this page.",
                                                      page_index=page.index, details={"error": type(e).__name__}))
+                    restore_kept_fields(result)
                     rank_for_review(result.all_regions())
 
             failed_pages = [p for p in result.pages if p.status == JobStatus.FAILED] + recognition_failed
@@ -358,3 +360,19 @@ def refresh_fields(result: DocumentResult) -> bool:
     result.metadata["fields_version"] = FIELDS_VERSION
     result.metadata["fields_refreshed"] = True
     return True
+
+
+def restore_kept_fields(result: DocumentResult) -> None:
+    """After reading again: puts back the values the person had set, on the field with the same key."""
+    from .forms.apply import apply_field_value
+
+    for k in result.metadata.pop("keep_fields", None) or []:
+        f = next((x for x in result.fields if x.key == k["key"] and x.page_index == k.get("page_index", 0)), None) \
+            or next((x for x in result.fields if x.key == k["key"]), None)
+        if f is None:
+            f = ExtractedField(id=f"kept-{k['key']}", page_index=k.get("page_index", 0), label=k.get("label") or k["key"],
+                               key=k["key"])
+            result.fields.append(f)
+        if f.value != k["value"] or not f.human_verified:
+            apply_field_value(result, f, k["value"], note=f"Field {f.label}, kept from before reading again")
+        f.warnings.append("Kept from before reading again (set by you).")

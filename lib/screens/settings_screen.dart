@@ -87,6 +87,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         const SizedBox(height: 12),
         if (s.serviceOnline == true) GeminiKeyCard(state: s),
+        if (s.serviceOnline == true) ...[const Divider(height: 32), _DateFormatTile(api: s.api)],
         const Divider(height: 32),
         const FoldersCard(),
         const Divider(height: 32),
@@ -105,6 +106,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onTap: _deleteAll,
         ),
       ]),
+    );
+  }
+}
+
+/// How dates are written in fields, exports, bank forms, Excel and file names.
+class _DateFormatTile extends StatefulWidget {
+  const _DateFormatTile({required this.api});
+  final ApiClient api;
+  @override
+  State<_DateFormatTile> createState() => _DateFormatTileState();
+}
+
+class _DateFormatTileState extends State<_DateFormatTile> {
+  String? _f;
+  List<String> _choices = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.dateFormat().then((v) {
+      if (mounted) {
+        setState(() {
+          _f = v.$1;
+          _choices = v.$2;
+        });
+      }
+    }).catchError((_) {});
+  }
+
+  static String _example(String f) => f
+      .replaceAll('dd', '31')
+      .replaceAll('mm', '12')
+      .replaceAll('yyyy', '2026');
+
+  @override
+  Widget build(BuildContext context) {
+    if (_f == null) return const SizedBox.shrink();
+    return ListTile(
+      key: const Key('dateFormatTile'),
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.event_rounded),
+      title: const Text('Date format'),
+      subtitle: const Text('Used for dates in fields, exports, filled bank forms, Excel and file names '
+          '(file names use "-" instead of "/"). Dates on documents are read day first, in any style.'),
+      isThreeLine: true,
+      trailing: DropdownButton<String>(
+        value: _f,
+        items: [
+          for (final c in _choices)
+            DropdownMenuItem(value: c, child: Text('${c.toUpperCase()}  (${_example(c)})')),
+        ],
+        onChanged: (v) async {
+          if (v == null) return;
+          try {
+            await widget.api.setDateFormat(v);
+            setState(() => _f = v);
+          } on ApiException catch (e) {
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+          }
+        },
+      ),
     );
   }
 }

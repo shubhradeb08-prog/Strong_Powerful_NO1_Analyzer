@@ -36,7 +36,8 @@ DATE_RE = re.compile(rf"({_D_NUM}|{_D_DMY}|{_D_MDY})", re.I)
 
 
 def read_date(s: str) -> Optional[str]:
-    """dd-mm-yyyy for the first Gregorian date in s (Bangla-calendar dates are skipped)."""
+    """The first Gregorian date in s, in the chosen date format made safe for file names (Bangla-calendar
+    dates are skipped)."""
     for m in DATE_RE.finditer(s):
         t = m.group(1)
         if re.fullmatch(_D_NUM, t):
@@ -55,8 +56,9 @@ def read_date(s: str) -> Optional[str]:
                 except (ValueError, TypeError):
                     iso = None
         if iso:
-            y, mo, d = iso.split("-")
-            return f"{d}-{mo}-{y}"
+            from .dates import for_file_name
+
+            return for_file_name(iso)
     return None
 
 

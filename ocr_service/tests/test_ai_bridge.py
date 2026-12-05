@@ -86,3 +86,43 @@ def test_api_adds_answers_compares_and_applies_only_accepted_values(client):
     assert "Gemini" in doc["corrections"][-1]["note"]
     gid = r["answers"][0]["id"]
     assert len(client.delete(f"/documents/{ID}/ai-bridge/answers/{gid}").json()["answers"]) == 1
+
+
+def test_values_set_by_the_person_survive_reading_again():
+    from ocr_service.pipeline import restore_kept_fields
+
+    d = _doc(ID, "card.jpg", CARD)  # a fresh reading: the misread name again
+    d.metadata["keep_fields"] = [{"key": "name_bn", "value": "করিম হাসান", "label": "নাম", "page_index": 0},
+                                 {"key": "spouse", "value": "রহিমা বেগম", "label": "স্বামী", "page_index": 0}]
+    restore_kept_fields(d)
+    f = {x.key: x for x in d.fields if x.key}
+    assert f["name_bn"].value == "করিম হাসান" and f["name_bn"].human_verified
+    line = next(r for r in d.pages[0].regions if r.id == f["name_bn"].value_region_id)
+    assert line.text == "নাম: করিম হাসান"
+    assert f["spouse"].value == "রহিমা বেগম" and f["spouse"].human_verified
+    assert "keep_fields" not in d.metadata
+
+
+def test_reprocess_request_carries_the_saved_values(client):
+    client.post(f"/documents/{ID}/ai-bridge/answers", json={"ai": "gemini", "text": GEMINI})
+    client.post(f"/documents/{ID}/ai-bridge/accept", json={"values": {"name_bn": "করিম হাসান"}})
+    app = client.app
+    captured = {}
+
+    def submit(job_id, result, *a, **k):
+        captured["r"] = result
+        return type("J", (), {"job_id": job_id})()
+
+    app.state.jobs.submit = submit
+    app.state.storage.resolve_ref = lambda ref: type("P", (), {"read_bytes": lambda self: b"\x89PNG"})()
+    import ocr_service.api.app as appmod
+    appmod_validate = appmod.validate_upload
+    appmod.validate_upload = lambda data, settings: None
+    try:
+        r = client.post(f"/documents/{ID}/reprocess", json={})
+    finally:
+        appmod.validate_upload = appmod_validate
+    assert r.status_code == 202, r.text
+    kept = captured["r"].metadata["keep_fields"]
+    assert {"key": "name_bn", "value": "করিম হাসান"}.items() <= kept[0].items()
+    assert captured["r"].metadata["ai_answers"]

@@ -342,6 +342,14 @@ class ApiClient {
       ((await _json(_http.delete(_u('/documents', {'confirm': 'true'}))))['deleted'] as num).toInt();
 
   /// Whether a Gemini key is set and whether this app may change it. The key is never returned.
+  Future<(String, List<String>)> dateFormat() async {
+    final j = await _json(_http.get(_u('/settings/date-format')));
+    return (j['format'].toString(), [for (final c in j['choices'] as List) c.toString()]);
+  }
+
+  Future<void> setDateFormat(String format) => _json(_http.put(_u('/settings/date-format'),
+      headers: {'Content-Type': 'application/json'}, body: jsonEncode({'format': format})));
+
   Future<CloudSettings> cloudSettings() async =>
       CloudSettings.fromJson(await _json(_http.get(_u('/settings/cloud'))) as Map<String, dynamic>);
 

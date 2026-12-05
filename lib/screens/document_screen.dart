@@ -34,6 +34,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
   int _imageVersion = 0;
   NameSuggestion? _name;
   bool _nameAsked = false, _nameDismissed = false;
+  int _sideTab = 1; // "To check"
 
   @override
   void initState() {
@@ -145,7 +146,12 @@ class _DocumentScreenState extends State<DocumentScreen> {
     final changed = await Navigator.push<bool>(context, MaterialPageRoute(
         builder: (_) => AiBridgePage(api: widget.api, documentId: widget.documentId, filename: _doc!.filename,
             page: _page)));
-    if (changed == true) await _load();
+    if (changed == true) {
+      await _load();
+      setState(() => _sideTab = 3);
+      _snack('Saved. The values are in the Fields tab (marked "Checked"), in the Text tab and in exports. '
+          'Reading again keeps them.');
+    }
   }
 
   Future<void> _useAll(List<ExtractedField> fields) async {
@@ -313,6 +319,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
           onSave: _save,
           onSetField: _setField,
           onUseAll: _useAll,
+          initialTab: _sideTab,
         );
         final viewer = _viewer(d);
         final svc = widget.api.serviceVersion;
@@ -455,7 +462,8 @@ class _TextOnlyPage extends StatelessWidget {
 
 class _SidePanel extends StatelessWidget {
   const _SidePanel({required this.doc, required this.selected, required this.onSelect, required this.onSave,
-      required this.onSetField, required this.onUseAll});
+      required this.onSetField, required this.onUseAll, this.initialTab = 1});
+  final int initialTab;
   final Future<void> Function(ExtractedField, String?) onSetField;
   final Future<void> Function(List<ExtractedField>) onUseAll;
   final DocumentResult doc;
@@ -472,8 +480,9 @@ class _SidePanel extends StatelessWidget {
     final byRegion = {for (final f in open) if (f.valueRegionId != null) f.valueRegionId!: f};
     final selField = selected == null ? null : byRegion[selected!.id];
     return DefaultTabController(
+      key: ValueKey('sideTab$initialTab'),
       length: 5,
-      initialIndex: 1,
+      initialIndex: initialTab,
       child: Column(children: [
         TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
           const Tab(text: 'Selected'),
@@ -695,10 +704,24 @@ class _Fields extends StatelessWidget {
             f.valid == false ? Icons.error_outline : (f.valid == true ? Icons.check_circle_outline : Icons.remove),
             color: f.valid == false ? t.colorScheme.error : null,
           ),
-          title: Text(f.label),
+          title: Row(children: [
+            Flexible(child: Text(f.label)),
+            if (f.humanVerified) ...[
+              const SizedBox(width: 8),
+              Container(
+                key: Key('saved-${f.id}'),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: const Color(0xFF1565C0), borderRadius: BorderRadius.circular(8)),
+                child: const Text('Saved by you', style: TextStyle(color: Colors.white, fontSize: 11)),
+              ),
+            ],
+          ]),
           subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(f.value ?? '(no value)', style: t.textTheme.bodyLarge),
-            if (f.normalizedValue != null && f.normalizedValue != f.value) Text('→ ${f.normalizedValue}'),
+            if (f.valueType == 'date' && f.displayValue != null && f.displayValue != f.value)
+              Text('→ ${f.displayValue}', key: Key('dateShown-${f.id}'))
+            else if (f.valueType != 'date' && f.normalizedValue != null && f.normalizedValue != f.value)
+              Text('→ ${f.normalizedValue}'),
             for (final w in warnings) Text(w, style: t.textTheme.bodySmall),
             if (f.suggestion != null)
               Container(
@@ -795,7 +818,7 @@ class _OldReadBanner extends StatelessWidget {
             child: Text(
               'This was read by ${readBy == null ? 'an older version' : 'version $readBy'}; you now have $now. '
               '${refreshed ? 'The suggestions were updated, but ' : ''}reading it again with this version gives '
-              'better results. Your corrections and the earlier result are kept.',
+              'better results. Values you saved (typed, suggestions, Ask an AI) are kept, and so is the earlier result.',
               style: TextStyle(color: t.colorScheme.onErrorContainer),
             ),
           ),

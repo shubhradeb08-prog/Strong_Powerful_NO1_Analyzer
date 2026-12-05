@@ -51,6 +51,10 @@ class FieldValueIn(BaseModel):
     value: Optional[str] = None  # empty: use the field's suggestion
 
 
+class DateFormatIn(BaseModel):
+    format: str
+
+
 class CorrectionIn(BaseModel):
     region_id: str
     new_text: Optional[str]
@@ -141,6 +145,22 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         out = unicode_to_bijoy(body.text) if to == "bijoy" else bijoy_to_unicode(body.text)
         return {"text": out, "to": to,
                 "font": DEFAULT_BIJOY_FONT if to == "bijoy" else "any Unicode Bengali font (Nikosh, Kalpurush, Nirmala UI)"}
+
+    from .. import dates as _dates
+
+    _dates.load(settings.data_dir / "_prefs.json")
+
+    @app.get("/settings/date-format")
+    def get_date_format():
+        return {"format": _dates.current(), "choices": list(_dates.FORMATS), "example": _dates.fmt("2026-12-31")}
+
+    @app.put("/settings/date-format")
+    def put_date_format(body: DateFormatIn):
+        try:
+            f = _dates.set_format(body.format)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"format": f, "choices": list(_dates.FORMATS), "example": _dates.fmt("2026-12-31")}
 
     @app.get("/settings/cloud")
     def cloud_settings():
@@ -446,7 +466,13 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         result = DocumentResult(
             document_id=document_id, filename=prev.filename, media_type=prev.media_type, size_bytes=prev.size_bytes,
             sha256=prev.sha256, original_ref=prev.original_ref, corrections=prev.corrections,
-            metadata={"reprocessed_from_version": True},
+            metadata={"reprocessed_from_version": True,
+                      # values a person set (typed, suggestion used, or chosen from AI answers) are put back
+                      # after the new reading, so reading again never loses them
+                      "keep_fields": [{"key": f.key, "value": f.value, "label": f.label, "page_index": f.page_index,
+                                       "warnings": f.warnings[-2:]}
+                                      for f in prev.fields if f.human_verified and f.key and f.value],
+                      **({"ai_answers": prev.metadata["ai_answers"]} if prev.metadata.get("ai_answers") else {})},
         )
         job = jobs.submit(new_id(), result, data, detected, opts)
         return {"document_id": document_id, "job_id": job.job_id}
