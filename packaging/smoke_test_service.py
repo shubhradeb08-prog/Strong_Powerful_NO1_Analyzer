@@ -28,6 +28,10 @@ try:
     print("easyocr_local:", local["configured"], local["message"])
     if not local["configured"]:
         sys.exit("local OCR is not ready in the packaged service")
+    health = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=10))
+    print("Bengali second reader (Tesseract):", health.get("bengali_second_reader"))
+    if "--expect-tesseract" in sys.argv and not health.get("bengali_second_reader"):
+        sys.exit("the bundled Tesseract Bengali reader is not found by the packaged service")
     # Read a small page whose file name is Bengali: catches text-encoding problems on Windows.
     import io
     import uuid

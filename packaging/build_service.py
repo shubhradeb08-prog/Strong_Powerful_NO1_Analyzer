@@ -1,9 +1,12 @@
 """Build the standalone analysis service with PyInstaller.
 
     python packaging/build_service.py [--models <dir with bengali.pth and craft_mlt_25k.pth>]
+        [--tesseract <installed Tesseract folder> --tessdata <dir with ben/eng .traineddata>]
 
 Output: dist/doc_analyzer_service/ (one folder, no Python needed). With --models the
 EasyOCR model files are copied into dist/doc_analyzer_service/models so reading works offline.
+With --tesseract the Tesseract program is copied to dist/doc_analyzer_service/tesseract, with
+only the .traineddata files from --tessdata (the 'best' Bengali model) as its tessdata.
 """
 from __future__ import annotations
 
@@ -19,6 +22,8 @@ NAME = "doc_analyzer_service"
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", type=Path, help="folder with downloaded EasyOCR .pth files")
+    ap.add_argument("--tesseract", type=Path, help="installed Tesseract folder (with tesseract.exe)")
+    ap.add_argument("--tessdata", type=Path, help="folder with ben.traineddata (tessdata_best) to bundle")
     ap.add_argument("--console", action="store_true", help="keep a console window (debugging)")
     args = ap.parse_args()
 
@@ -41,6 +46,7 @@ def main() -> None:
         "--collect-all", "torchvision",  # its compiled ops (_C) are loaded at runtime
         "--hidden-import", "multipart",
         "--hidden-import", "openpyxl",
+        "--hidden-import", "pytesseract",
         "--hidden-import", "python_multipart",
         "--exclude-module", "tkinter",
         "--exclude-module", "matplotlib",
@@ -61,6 +67,16 @@ def main() -> None:
         if not copied:
             sys.exit(f"no .pth model files in {args.models}")
         print("bundled models:", ", ".join(sorted(copied)))
+    if args.tesseract:
+        if not args.tessdata or not (args.tessdata / "ben.traineddata").exists():
+            sys.exit("--tesseract needs --tessdata with ben.traineddata")
+        dest = out / "tesseract"
+        shutil.copytree(args.tesseract, dest, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("tessdata", "doc", "unins*", "*.html"))
+        (dest / "tessdata").mkdir(exist_ok=True)
+        for p in args.tessdata.glob("*.traineddata"):
+            shutil.copy2(p, dest / "tessdata" / p.name)
+        print("bundled Tesseract with", ", ".join(sorted(p.name for p in (dest / "tessdata").iterdir())))
     print("built", out)
 
 

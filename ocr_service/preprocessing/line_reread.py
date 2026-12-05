@@ -28,6 +28,7 @@ from ..domain.models import BBox, Region, TextCandidate, UncertaintyKind, Word
 MAX_LINES = 40
 SPLIT_GAP = 3.0  # pieces closer than 3 text heights belong to one line
 LATIN_SHARE = 0.7
+SECOND_VARIANTS = ("as_is", "noise_removed", "local_contrast")
 REREAD_BELOW = {"latin": 0.97, "other": 0.6}  # measured: 0.8 hurt small Bengali text, 0.45 helped too few lines
 
 
@@ -146,7 +147,9 @@ def rover(readings: list[tuple[str, float]], original: tuple[str, float]) -> Opt
 
 def reread_lines(regions: list[Region], image: np.ndarray,
                  read: Callable[[np.ndarray, bool], tuple[str, float]], latin_reader: bool,
-                 cancel: Optional[Callable[[], bool]] = None) -> tuple[list[Region], int]:
+                 cancel: Optional[Callable[[], bool]] = None,
+                 second_reader: Optional[Callable[[np.ndarray, bool], tuple[str, float]]] = None,
+                 second_variants: tuple[str, ...] = SECOND_VARIANTS) -> tuple[list[Region], int]:
     """Returns the new region list and how many lines were improved."""
     h, w = image.shape[:2]
     gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
@@ -173,7 +176,14 @@ def reread_lines(regions: list[Region], image: np.ndarray,
         if crop.size == 0 or crop.shape[0] < 8 or crop.shape[1] < 8:
             out.extend(line)
             continue
-        readings = [read(v, latin) for v in line_variants(crop).values()]
+        variants = line_variants(crop)
+        readings = [read(v, latin) for v in variants.values()]
+        if second_reader is not None and not latin:
+            for name in second_variants:
+                try:
+                    readings.append(second_reader(variants[name], latin))
+                except Exception:  # the second reader is optional; its failure never stops the page
+                    pass
         old_conf = conf if len(line) == 1 else sum((r.confidence or 0.0) for r in line) / len(line)
         # the page reading of a Latin line came from the Bengali model: it counts less than the English model
         weight = 0.5 if latin and latin_reader else 1.0

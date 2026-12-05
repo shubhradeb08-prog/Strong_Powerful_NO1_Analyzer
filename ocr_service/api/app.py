@@ -98,7 +98,10 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "providers_configured": sum(1 for p in registry.describe() if p["configured"])}
+        from ..providers import tesseract_lines
+
+        return {"status": "ok", "providers_configured": sum(1 for p in registry.describe() if p["configured"]),
+                "bengali_second_reader": tesseract_lines.available()}
 
     @app.get("/providers")
     def providers():

@@ -1,6 +1,7 @@
 name: windows-installer
 # Builds DocAnalyzer-Setup.exe: the Flutter app, the packaged analysis service
-# (no Python needed) and the EasyOCR Bengali + English models, in one installer.
+# (no Python needed), the EasyOCR Bengali + English models and Tesseract's 'best' Bengali
+# model (second reader of weak lines), in one installer.
 on:
   push:
     branches: [main, windows-installer]
@@ -43,11 +44,34 @@ jobs:
         if: steps.models.outputs.cache-hit != 'true'
         run: python packaging/download_models.py models
 
+      - name: Install Tesseract (second reader of weak Bengali lines)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:ProgramFiles\Tesseract-OCR\tesseract.exe")) { choco install tesseract -y --no-progress }
+          & "$env:ProgramFiles\Tesseract-OCR\tesseract.exe" --version
+
+      - name: Restore Tesseract 'best' models
+        id: tessbest
+        uses: actions/cache@v4
+        with:
+          path: tessbest
+          key: tessdata-best-ben-eng-4.1.0
+
+      - name: Download Tesseract 'best' Bengali and English models
+        if: steps.tessbest.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force tessbest | Out-Null
+          foreach ($m in 'ben','eng') {
+            Invoke-WebRequest "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/4.1.0/$m.traineddata" -OutFile "tessbest\$m.traineddata"
+          }
+          Get-ChildItem tessbest | Format-Table Name, Length
+
       - name: Package the analysis service
-        run: python packaging/build_service.py --models models
+        run: python packaging/build_service.py --models models --tesseract "C:\Program Files\Tesseract-OCR" --tessdata tessbest
 
       - name: Check the packaged service starts and OCR is ready
-        run: python packaging/smoke_test_service.py dist\doc_analyzer_service\doc_analyzer_service.exe
+        run: python packaging/smoke_test_service.py dist\doc_analyzer_service\doc_analyzer_service.exe --expect-tesseract
 
       - uses: subosito/flutter-action@v2
         with:
@@ -101,6 +125,9 @@ jobs:
           }
           "Service started by the app after about $($i * 2) s"
           (Invoke-RestMethod http://127.0.0.1:8765/providers).providers | Format-Table provider_id, configured, message
+          $h = Invoke-RestMethod http://127.0.0.1:8765/health
+          if (-not $h.bengali_second_reader) { throw "the installed app does not find the bundled Tesseract Bengali reader" }
+          "Bengali second reader (Tesseract) ready"
           # Closing the app must also stop the service (it watches the app's process).
           Stop-Process -Id $p.Id -Force
           $gone = $false
@@ -128,6 +155,6 @@ jobs:
           files: dist/DocAnalyzer-Setup.exe
           body: |
             One-click Windows installer. Download **DocAnalyzer-Setup.exe** below and double-click it.
-            It installs the app, the reading service and the Bengali + English reading models.
+            It installs the app, the reading service and the Bengali + English reading models (EasyOCR, plus Tesseract's Bengali model as a second reader).
             No Python, Flutter or administrator rights needed. Documents stay on your PC.
             Built from ${{ github.ref_name }} at ${{ github.sha }}.

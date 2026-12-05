@@ -88,32 +88,60 @@ On the user's worn photocopy (kept out of the repo) the mother's line is now fou
 name gets the right spelling from the English name. The first word of the mother's name is lost on that
 copy and is not invented.
 
+## Second Bengali reader: Tesseract "best" model (v0.1.14)
+
+Stronger Bengali readers were tried on 2026-12-05. Surya and PaddleOCR could not be tested here (their
+model downloads are blocked in the build environment), so no claim is made about them. Tesseract 5.3.4
+was tested two ways:
+
+- **As the page reader: worse.** It loses whole lines on noisy and shadowed pages, so EasyOCR stays the
+  page reader.
+- **As a second voter on weak Bengali lines: better.** When a weak Bengali line is read again from edited
+  copies, Tesseract's `tessdata_best` Bengali model also reads three of the copies (as is, noise removed,
+  local contrast) and its readings join the word vote. The small "fast" Bengali model that Linux packages
+  ship gave no gain, so the installer bundles the "best" model (Apache-2.0).
+
+| | before | with second reader |
+|---|---|---|
+| mean CER (18 cases) | 0.0192 | **0.0116** |
+| mean WER | 0.0585 | **0.0426** |
+| `bn_blur` CER | 0.1264 | 0.1034 |
+| `bn_low_res` CER | 0.0805 | 0.0345 |
+| `id_card_poor` CER | 0.0932 | 0.0339 |
+| `id_card_poor` fields right as read | 4 / 6 | 5 / 6 |
+| seconds per page | 7.96 | 8.66 |
+| characters invented on the blank page | 0 | 0 |
+
+No other case changed. On the user's worn photocopy (kept out of the repo) CER went from 0.11 to 0.09
+and the mother's line is now read nearly right. Off switch: `ANALYZER_TESSERACT_VOTE=0`. Without the
+`tesseract` program and `ben.traineddata` the service works as before.
+
 ## What still fails
 
 - Badly worn Bengali lines on photocopies (for example the mother's name) are still misread by the
   EasyOCR Bengali model. They are marked Low and listed under "To check"; a cloud check (Gemini, with your
   own key) is the way to fix them.
-- `id_card_poor`: two of six fields are still wrong for the same reason.
-- `bn_blur` (CER 0.13): heavy blur still loses Bengali vowel signs.
+- `id_card_poor`: one of six fields is still wrong as read for the same reason.
+- `bn_blur` (CER 0.10): heavy blur still loses Bengali vowel signs.
 
 ## Summary (now)
 
 ```json
 {
   "cases": 18,
-  "mean_cer": 0.0192,
-  "mean_wer": 0.0585,
+  "mean_cer": 0.0116,
+  "mean_wer": 0.0426,
   "mean_cer_by_degradation": {
-    "blur": 0.0632,
+    "blur": 0.0517,
     "clean": 0.0,
     "jpeg": 0.0,
-    "low_res": 0.0403,
+    "low_res": 0.0173,
     "noise": 0.0,
-    "photocopy_photo": 0.0932,
+    "photocopy_photo": 0.0339,
     "shadow": 0.0,
     "skew": 0.0131
   },
-  "mean_seconds_per_page": 7.96,
+  "mean_seconds_per_page": 8.66,
   "hallucinated_chars_on_blank": 0,
   "failed_cases": []
 }

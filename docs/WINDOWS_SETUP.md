@@ -82,6 +82,7 @@ The app is also saved at `C:\DocAnalyzer\build\windows\x64\runner\Release\doc_an
 - **To check** lists what you should look at first. Click an item, type the correct text, and press **Save as checked**.
 - **Fields** shows form values (amounts, dates, checkboxes), with date and number checks. ID card labels such as নাম, পিতা, মাতা, Name, Date of Birth and ID NO are paired with their values, and NID and mobile numbers are checked.
 - Every page is cleaned automatically before reading (enlarged, noise removed, sharpened; weak pages are read twice). Switch between **Original** and **Cleaned** above the page to see what was read.
+- Weak Bengali lines get a second opinion from Tesseract's Bengali model, which is installed with the app and runs on your PC. Its readings only join the vote; nothing is sent anywhere.
 - If a line is still wrong, click **Adjust image**: change brightness, contrast, black and white points, mid-tones, saturation, hue, sharpness, noise removal and resolution, or pick a preset (Faded photocopy, Blurry photo, Dark photo, Black and white). Hold **Hold to compare** to see the original. **Apply and re-read** reads the page again; the earlier result stays in the history.
 - **Export** (download icon): Word, searchable PDF, TXT, CSV or JSON.
 

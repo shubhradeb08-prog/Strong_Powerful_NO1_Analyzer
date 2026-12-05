@@ -139,8 +139,11 @@ def run_recognition(result: DocumentResult, page_images: dict[int, np.ndarray], 
                     t0, start = time.perf_counter(), utcnow()
                     improved = 0
                     try:
+                        from . import tesseract_lines
+
+                        second = tesseract_lines.read_line if tesseract_lines.available() else None
                         regions, improved = reread_lines(regions, first_img, local.recognize_line,
-                                                         local.has_latin_reader(), cancel.is_set)
+                                                         local.has_latin_reader(), cancel.is_set, second)
                     except ProviderError:
                         pass  # the page reading stands; re-reading is only an improvement
                     finally:
