@@ -34,9 +34,10 @@ class StatCard extends StatelessWidget {
             ),
             const SizedBox(width: 14),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(value, style: t.textTheme.headlineSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text(label, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant, height: 1.25)),
                 if (hint != null)
                   Text(hint!, style: t.textTheme.bodySmall?.copyWith(color: fg, fontWeight: FontWeight.w600), maxLines: 1,
                       overflow: TextOverflow.ellipsis),
