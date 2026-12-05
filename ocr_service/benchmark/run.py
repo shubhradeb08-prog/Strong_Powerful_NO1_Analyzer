@@ -69,6 +69,11 @@ def run_case(pipe: Pipeline, storage: Storage, case: Case, folder: Path, provide
         row["fields_expected"] = len(case.fields)
         row["fields_correct"] = sum(got.get(k) == v for k, v in case.fields.items())
         row["fields_found"] = got
+        # what a person gets by pressing "Use this spelling" on every suggestion
+        sug = {" ".join(f.label.split()): " ".join((f.suggestion.value if f.suggestion else f.value or "").split())
+               for f in res.fields}
+        row["fields_correct_with_suggestions"] = sum(sug.get(k) == v for k, v in case.fields.items())
+        row["suggestions"] = sum(1 for f in res.fields if f.suggestion)
     storage.delete(doc.document_id)
     return row
 

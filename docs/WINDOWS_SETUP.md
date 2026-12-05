@@ -99,6 +99,13 @@ Open **Loan tools** in the side menu.
 5. **Export to Excel**: one workbook with a row per document, a sheet of everything to check, and the amount-in-words results.
 6. **Amount to words**: type any amount to get the words in English and Bengali (lakh/crore system), ready to copy.
 
+## Name spellings on ID cards
+
+Open a document and go to **Fields**. When a name looks misread, a box shows **Suggested** with the
+reason (the English name on the card, another reading of the line, or a common name spelling). Press
+**Use this spelling**, or **Type it myself**. The pencil next to any field lets you correct it directly.
+Every change is kept in the document's history.
+
 ## Documents vault
 
 Open **Vault** in the side menu. Every paper is filed by category and subcategory (Identity and KYC,

@@ -1,0 +1,95 @@
+"""NID-aware reading: card layout finds misread name lines; name spellings are suggested, never applied."""
+import pytest
+from fastapi.testclient import TestClient
+
+from ocr_service.api.app import create_app
+from ocr_service.domain.models import TextCandidate
+from ocr_service.forms.nid import distance, is_nid, nearest_name_word, refine
+from ocr_service.providers.registry import ProviderRegistry
+from ocr_service.tests.test_loan import _doc
+
+
+def card(lines, doc_id="c" * 32):
+    d = _doc(doc_id, "card.png", lines)
+    d.fields += refine(d.pages[0], d.fields)
+    return d, {f.key: f for f in d.fields if f.key}
+
+
+CARD = ["গণপ্রজাতন্ত্রী বাংলাদেশ সরকার", "জাতীয় পরিচয় পত্র", "নাম: করিম হাসন", "Name: KARIM HASAN",
+        "পিতা: মোঃ আব্দুল মালেক", "মতাঃব রহিমা বেগম", "Date of Birth: 05 Mar 1990", "ID NO: 1234567890"]
+
+
+def test_name_words():
+    assert distance("আহযদ", "আহমদ") == 1
+    assert nearest_name_word("আহযদ") == "আহমদ"
+    assert nearest_name_word("রাজ্জক") == "রাজ্জাক"
+    assert nearest_name_word("AHMAO") == "AHMAD"
+    assert nearest_name_word("আহমদ") is None  # already a name word
+    assert nearest_name_word("বাংলাদেশ") is None  # not near any name word
+
+
+def test_card_layout_finds_the_misread_mother_line_and_suggests_spellings():
+    d, f = card(CARD)
+    assert is_nid(d.pages[0], d.fields)
+    m = f["mother"]
+    assert m.value == "রহিমা বেগম" and m.label == "মাতা"
+    assert any("NID card layout" in w and "মতাঃব" in w for w in m.warnings)
+    assert m.suggestion is None  # every word is a common name
+    bn = f["name_bn"]
+    assert bn.value == "করিম হাসন"  # what was read stays
+    assert bn.suggestion.value == "করিম হাসান" and bn.suggestion.source == "english_name"
+    assert f["father"].suggestion is None
+
+
+def test_spelling_from_the_name_list_and_from_another_reading():
+    d, f = card(["জাতীয় পরিচয় পত্র", "নাম: রহিম", "Name: RAHIM", "পিতা: মোঃ আব্দুর রাজ্জক",
+                 "মাতা: ডাহান বেগম", "Date of Birth: 05 Mar 1990", "ID NO: 1234567890"])
+    assert f["father"].suggestion.value == "মোঃ আব্দুর রাজ্জাক" and f["father"].suggestion.source == "name_list"
+    assert f["mother"].suggestion.value == "জাহান বেগম"
+    d2 = _doc("d" * 32, "card.png", ["জাতীয় পরিচয় পত্র", "Name: RAHIM", "পিতা: মোঃ আব্দুল মালেক",
+                                     "মাতা: নুর ডাহান", "Date of Birth: 05 Mar 1990", "ID NO: 1234567890"])
+    line = next(r for r in d2.pages[0].regions if r.text.startswith("মাতা"))
+    line.candidates = [TextCandidate(text="মাতা: নুর জাহান")]
+    d2.fields += refine(d2.pages[0], d2.fields)
+    mother = next(x for x in d2.fields if x.key == "mother")
+    assert mother.suggestion.value == "নুর জাহান" and mother.suggestion.source == "other_reading"
+
+
+def test_no_guessing_outside_an_id_card_or_with_two_lines_in_the_gap():
+    d, f = card(["Loan Application", "Name: KARIM HASAN", "Something else here", "Date of Birth: 05 Mar 1990"])
+    assert "mother" not in f
+    lines = list(CARD)
+    lines.insert(6, "নুর জাহান খাতুন")  # two unlabelled lines between father and date of birth
+    d, f = card(lines)
+    assert "mother" not in f
+
+
+@pytest.fixture
+def client(settings):
+    app = create_app(settings, registry=ProviderRegistry())
+    with TestClient(app) as c:
+        d, _ = card(CARD)
+        app.state.storage.save_result(d)
+        yield c
+
+
+def test_api_accepts_suggestion_or_typed_value(client):
+    doc = client.get("/documents/" + "c" * 32 + "/result").json()
+    bn = next(f for f in doc["fields"] if f["key"] == "name_bn")
+    assert bn["suggestion"]["value"] == "করিম হাসান"
+    r = client.post(f"/documents/{'c' * 32}/fields/{bn['id']}/value", json={})
+    assert r.status_code == 200 and r.json()["field"]["value"] == "করিম হাসান"
+    doc = client.get("/documents/" + "c" * 32 + "/result").json()
+    bn = next(f for f in doc["fields"] if f["key"] == "name_bn")
+    assert bn["human_verified"] and bn["suggestion"] is None and bn["tier"] == "high"
+    region = next(r for p in doc["pages"] for r in p["regions"] if r["id"] == bn["value_region_id"])
+    assert region["text"] == "নাম: করিম হাসান"
+    assert doc["corrections"][-1]["previous_text"] == "নাম: করিম হাসন"
+    mother = next(f for f in doc["fields"] if f["key"] == "mother")
+    r = client.post(f"/documents/{'c' * 32}/fields/{mother['id']}/value", json={"value": "রহিমা বেগম"})
+    region = next(x for p in client.get("/documents/" + "c" * 32 + "/result").json()["pages"]
+                  for x in p["regions"] if x["id"] == mother["value_region_id"])
+    assert region["text"] == "মাতা: রহিমা বেগম"  # the misread label is fixed too
+    nid = next(f for f in doc["fields"] if f["key"] == "nid")
+    assert client.post(f"/documents/{'c' * 32}/fields/{nid['id']}/value", json={}).status_code == 400
+    assert client.post(f"/documents/{'c' * 32}/fields/nope/value", json={}).status_code == 404

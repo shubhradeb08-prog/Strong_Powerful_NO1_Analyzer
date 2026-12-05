@@ -135,6 +135,12 @@ class ApiClient {
         body: jsonEncode({'region_id': regionId, 'new_text': newText, 'note': note}),
       ));
 
+  /// Accept the field's suggested spelling ([value] null) or set it to [value].
+  Future<void> setFieldValue(String docId, String fieldId, {String? value}) => _json(_http.post(
+      _u('/documents/$docId/fields/$fieldId/value'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'value': value})));
+
   Future<String> reprocess(String docId,
       {List<String>? providerIds, bool allowCloud = false, Map<String, dynamic>? adjustments}) async {
     final opts = <String, dynamic>{'allow_cloud_upload': allowCloud};

@@ -36,6 +36,10 @@ class GeminiKeyIn(BaseModel):
     api_key: str
 
 
+class FieldValueIn(BaseModel):
+    value: Optional[str] = None  # empty: use the field's suggestion
+
+
 class CorrectionIn(BaseModel):
     region_id: str
     new_text: Optional[str]
@@ -261,6 +265,43 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         target.warnings.append("Text set by human correction.")
         storage.save_result(res)  # new version; earlier versions are kept
         return {"ok": True, "corrections": len(res.corrections)}
+
+    @app.post("/documents/{document_id}/fields/{field_id}/value")
+    def set_field_value(document_id: str, field_id: str, body: FieldValueIn):
+        """Accept the suggested spelling (no value given) or set the field to the value typed by the person.
+        The source line is corrected too, and the change is kept in the corrections history."""
+        res = _doc(document_id)
+        f = next((x for x in res.fields if x.id == field_id), None)
+        if f is None:
+            raise HTTPException(404, "field not found")
+        new = " ".join((body.value or "").split())[:300] or (f.suggestion.value if f.suggestion else "")
+        if not new:
+            raise HTTPException(400, "give a value; this field has no suggestion")
+        old_value = f.value
+        region = next((r for r in res.all_regions() if r.id == f.value_region_id), None)
+        if region is not None:
+            if f.label_region_id == f.value_region_id and old_value and region.text and \
+                    not region.text.strip().startswith(f.label):
+                new_text = f"{f.label}: {new}"  # the label itself was misread (found by card layout)
+            elif old_value and region.text and old_value in region.text:
+                new_text = region.text.replace(old_value, new, 1)
+            else:
+                new_text = new
+            res.corrections.append(Correction(region_id=region.id, previous_text=region.text, new_text=new_text,
+                                              note=f"Field {f.label}"))
+            region.text = new_text
+            region.human_verified = True
+            region.uncertainty = UncertaintyKind.NONE
+            region.tier = ConfidenceTier.HIGH
+            region.warnings.append("Text set by human correction.")
+        f.value = new
+        f.suggestion = None
+        f.human_verified = True
+        f.tier = ConfidenceTier.HIGH
+        f.warnings = [w for w in f.warnings if not w.startswith("Suggested spelling")]
+        f.warnings.append(f'Set by you (was "{old_value}").' if old_value else "Set by you.")
+        storage.save_result(res)
+        return {"ok": True, "field": f.model_dump()}
 
     @app.get("/documents/{document_id}/export/{fmt}")
     def export(document_id: str, fmt: str):

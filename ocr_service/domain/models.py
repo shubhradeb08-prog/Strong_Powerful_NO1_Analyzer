@@ -239,6 +239,14 @@ class FieldValueType(str, Enum):
     CHECKBOX = "checkbox"
 
 
+class FieldSuggestion(BaseModel):
+    """A spelling the app thinks is likelier, with why. Applied only when a person accepts it."""
+
+    value: str
+    reason: str
+    source: str  # "english_name" | "other_reading" | "name_list"
+
+
 class ExtractedField(BaseModel):
     """A label -> value pair found on a form. Never inferred without a source region."""
 
@@ -255,6 +263,8 @@ class ExtractedField(BaseModel):
     bbox: Optional[BBox] = None
     tier: ConfidenceTier = ConfidenceTier.UNKNOWN
     warnings: list[str] = Field(default_factory=list)
+    suggestion: Optional[FieldSuggestion] = None
+    human_verified: bool = False
 
 
 class Correction(BaseModel):

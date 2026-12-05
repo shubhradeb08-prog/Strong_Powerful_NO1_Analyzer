@@ -162,8 +162,11 @@ class ExtractedField {
   final Tier tier;
   final List<String> warnings;
   final String? key;
+  final String? suggestion, suggestionReason;
+  final bool humanVerified;
   ExtractedField(this.id, this.label, this.valueType, this.value, this.normalizedValue, this.valid,
-      this.pageIndex, this.tier, this.warnings, [this.key]);
+      this.pageIndex, this.tier, this.warnings,
+      [this.key, this.suggestion, this.suggestionReason, this.humanVerified = false]);
   factory ExtractedField.fromJson(Map<String, dynamic> j) => ExtractedField(
         _s(j['id']),
         _s(j['label']),
@@ -175,6 +178,9 @@ class ExtractedField {
         tierFrom(j['tier'] as String?),
         (j['warnings'] as List? ?? const []).map((e) => e.toString()).toList(),
         j['key'] as String?,
+        (j['suggestion'] as Map?)?['value'] as String?,
+        (j['suggestion'] as Map?)?['reason'] as String?,
+        j['human_verified'] == true,
       );
 }
 

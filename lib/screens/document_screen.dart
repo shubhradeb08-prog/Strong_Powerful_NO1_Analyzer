@@ -66,6 +66,16 @@ class _DocumentScreenState extends State<DocumentScreen> {
     }
   }
 
+  Future<void> _setField(ExtractedField f, String? value) async {
+    try {
+      await widget.api.setFieldValue(widget.documentId, f.id, value: value);
+      _snack(value == null ? 'Suggested spelling used.' : 'Saved.');
+      await _load();
+    } on ApiException catch (e) {
+      _snack(e.message);
+    }
+  }
+
   Future<void> _export(ExportFormat f) async {
     try {
       final where = await exportDocument(widget.api, widget.documentId, _doc!.filename, f);
@@ -198,6 +208,7 @@ class _DocumentScreenState extends State<DocumentScreen> {
           selected: _selected,
           onSelect: _select,
           onSave: _save,
+          onSetField: _setField,
         );
         final viewer = _viewer(d);
         if (wide) {
@@ -320,7 +331,9 @@ class _TextOnlyPage extends StatelessWidget {
 }
 
 class _SidePanel extends StatelessWidget {
-  const _SidePanel({required this.doc, required this.selected, required this.onSelect, required this.onSave});
+  const _SidePanel({required this.doc, required this.selected, required this.onSelect, required this.onSave,
+      required this.onSetField});
+  final Future<void> Function(ExtractedField, String?) onSetField;
   final DocumentResult doc;
   final Region? selected;
   final ValueChanged<Region> onSelect;
@@ -351,7 +364,7 @@ class _SidePanel extends StatelessWidget {
                 : RegionPanel(region: selected!, onSave: (t) => onSave(selected!, t)),
             _RegionList(regions: review, onSelect: onSelect, empty: 'Nothing left to check.'),
             _FullText(doc: doc, onSelect: onSelect),
-            _Fields(fields: doc.fields),
+            _Fields(fields: doc.fields, onSet: onSetField),
             _Issues(issues: issues, doc: doc),
           ]),
         ),
@@ -417,28 +430,82 @@ class _FullText extends StatelessWidget {
 }
 
 class _Fields extends StatelessWidget {
-  const _Fields({required this.fields});
+  const _Fields({required this.fields, required this.onSet});
   final List<ExtractedField> fields;
+  final Future<void> Function(ExtractedField, String?) onSet;
+
+  Future<void> _edit(BuildContext context, ExtractedField f) async {
+    final c = TextEditingController(text: f.value ?? '');
+    final v = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('Correct ${f.label}'),
+        content: SizedBox(
+          width: 420,
+          child: TextField(controller: c, autofocus: true, decoration: const InputDecoration(labelText: 'Value')),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('Save')),
+        ],
+      ),
+    );
+    c.dispose();
+    if (v != null && v.isNotEmpty && v != f.value) await onSet(f, v);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final t = Theme.of(context);
     if (fields.isEmpty) return const Center(child: Text('No form fields found.'));
     return ListView.separated(
       itemCount: fields.length,
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (_, i) {
         final f = fields[i];
+        final warnings = f.warnings.where((w) => !w.startsWith('Suggested spelling')).toList();
         return ListTile(
           leading: Icon(
             f.valid == false ? Icons.error_outline : (f.valid == true ? Icons.check_circle_outline : Icons.remove),
-            color: f.valid == false ? Theme.of(context).colorScheme.error : null,
+            color: f.valid == false ? t.colorScheme.error : null,
           ),
           title: Text(f.label),
-          subtitle: Text([
-            f.value ?? '(no value)',
-            if (f.normalizedValue != null && f.normalizedValue != f.value) '→ ${f.normalizedValue}',
-            ...f.warnings,
-          ].join('\n')),
-          trailing: TierChip(f.tier),
+          subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(f.value ?? '(no value)', style: t.textTheme.bodyLarge),
+            if (f.normalizedValue != null && f.normalizedValue != f.value) Text('→ ${f.normalizedValue}'),
+            for (final w in warnings) Text(w, style: t.textTheme.bodySmall),
+            if (f.suggestion != null)
+              Container(
+                key: Key('suggestion-${f.id}'),
+                margin: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: t.colorScheme.secondary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: t.colorScheme.secondary.withValues(alpha: 0.4)),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text.rich(TextSpan(children: [
+                    const TextSpan(text: 'Suggested: ', style: TextStyle(fontWeight: FontWeight.w600)),
+                    TextSpan(text: f.suggestion, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ])),
+                  if (f.suggestionReason != null) Text(f.suggestionReason!, style: t.textTheme.bodySmall),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 8, children: [
+                    FilledButton.tonal(
+                      key: Key('useSuggestion-${f.id}'),
+                      onPressed: () => onSet(f, null),
+                      child: const Text('Use this spelling'),
+                    ),
+                    TextButton(onPressed: () => _edit(context, f), child: const Text('Type it myself')),
+                  ]),
+                ]),
+              ),
+          ]),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(tooltip: 'Correct this value', onPressed: () => _edit(context, f), icon: const Icon(Icons.edit_outlined)),
+            TierChip(f.tier, verified: f.humanVerified),
+          ]),
         );
       },
     );

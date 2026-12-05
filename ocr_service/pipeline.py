@@ -33,6 +33,7 @@ from .domain.models import (
 )
 from .domain.reading_order import assign_reading_order
 from .forms.fields import detect_checkboxes, extract_fields, label_checkboxes
+from .forms.nid import refine as refine_nid
 from .pdf.reader import PdfError, has_meaningful_text, open_pdf, render_page, text_regions
 from .preprocessing.deskew import estimate_skew
 from .preprocessing.detect import detect_blocks, page_issues
@@ -198,7 +199,9 @@ class Pipeline:
                             if page.index in page_images and not page.is_blank:
                                 boxes = detect_checkboxes(page_images[page.index], page.index)
                                 page.regions.extend(boxes)
-                            result.fields.extend(extract_fields(page))
+                            page_fields = extract_fields(page)
+                            page_fields += refine_nid(page, page_fields)
+                            result.fields.extend(page_fields)
                             result.fields.extend(label_checkboxes(page, boxes))
                             page.regions = assign_reading_order(page.regions)
                         except Exception as e:

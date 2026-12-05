@@ -70,6 +70,24 @@ Per case: `en_skew` 0.163 -> 0.026, `bn_blur` 0.184 -> 0.126, `id_card_clean` fi
 slightly worse (0.058 -> 0.081). On one real worn photocopy shared by the user (kept out of the repo) CER
 went from 0.27 to 0.11.
 
+## NID-aware reading (v0.1.13)
+
+On a National ID card the app now knows the order of the lines (নাম, Name, পিতা, মাতা, Date of Birth,
+ID NO). When a name label is misread (for example মাতা read as "মতাঃব"), the single unused line in its
+place is taken as that field and marked "Found by the NID card layout". Name words are compared with a
+list of common Bangladeshi name spellings, with other edited copies of the same line, and with the English
+name on the card; a likelier spelling is offered as a suggestion the person can accept with one click.
+The text read from the page is never changed without that click.
+
+| ID card case | Fields right as read | Fields right after accepting suggestions | Suggestions |
+|---|---|---|---|
+| `id_card_clean` | 6 / 6 | 6 / 6 | 0 |
+| `id_card_poor` | 4 / 6 | 5 / 6 | 2 |
+
+On the user's worn photocopy (kept out of the repo) the mother's line is now found, and the Bengali
+name gets the right spelling from the English name. The first word of the mother's name is lost on that
+copy and is not invented.
+
 ## What still fails
 
 - Badly worn Bengali lines on photocopies (for example the mother's name) are still misread by the
