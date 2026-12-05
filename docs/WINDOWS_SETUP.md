@@ -107,6 +107,31 @@ reason (the English name on the card, another reading of the line, or a common n
 **Use this spelling**, or **Type it myself**. The pencil next to any field lets you correct it directly.
 Every change is kept in the document's history.
 
+The English name helps even when the Bengali line is badly worn: if `Name:` reads as a common name
+(two words read as one, such as "KARIMHASAN", are split), the Bengali spelling is suggested from it.
+About 450 common Bangladeshi name words are known, including মৃত / মরহুম before a parent's name.
+Misread labels such as "যাতা" (মাতা) or "IDNQ" (ID NO) are still recognised, and a date with a misread
+month gets a suggestion when another reading or a one-letter fix gives a valid date.
+
+## SutonnyMJ (Bijoy) and Unicode Bengali
+
+Many bank forms are typed in **SutonnyMJ** with the Bijoy keyboard. Such files hold Bijoy codes, not real
+Bengali letters ("Kwig nvmvb" is করিম হাসান), so text copied out of them looks like English gibberish, and
+Unicode Bengali typed into them shows wrong letters. The app handles both:
+
+- **Opening a Word file typed in SutonnyMJ** (or any "MJ" font): its text is converted to real Bengali
+  so it can be read, searched and copied. The file itself is not changed.
+- **Filling a bank format typed in SutonnyMJ** (Loan tools): places whose font is SutonnyMJ get their
+  values in Bijoy codes, so they show correctly in that font. Places in other fonts get Unicode. English
+  letters in a SutonnyMJ place are reported, because that font draws them as Bengali signs.
+- **Export → Word, Bengali in SutonnyMJ**: Bengali is written in SutonnyMJ (Bijoy), English and numbers
+  in Times New Roman. The normal Word export uses Unicode Bengali (Nirmala UI, Nikosh or Kalpurush).
+- **Loan tools → Unicode ↔ SutonnyMJ**: paste text and convert either way, then copy it.
+
+When to use which: use Unicode for anything new, for email, the web, search and other programs. Use
+SutonnyMJ only to match an existing bank form or office that still works in Bijoy. The SutonnyMJ font
+itself must be installed on the PC to see Bijoy text as Bengali.
+
 ## Documents vault
 
 Open **Vault** in the side menu. Every paper is filed by category and subcategory (Identity and KYC,

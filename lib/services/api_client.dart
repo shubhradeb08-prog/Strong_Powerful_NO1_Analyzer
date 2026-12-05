@@ -151,8 +151,10 @@ class ApiClient {
     return j['job_id'] as String;
   }
 
-  Future<Uint8List> export(String docId, String fmt) async {
-    final r = await _http.get(_u('/documents/$docId/export/$fmt')).timeout(const Duration(minutes: 2));
+  Future<Uint8List> export(String docId, String fmt, {String? bengaliFont}) async {
+    final r = await _http
+        .get(_u('/documents/$docId/export/$fmt', bengaliFont == null ? null : {'bengali_font': bengaliFont}))
+        .timeout(const Duration(minutes: 2));
     if (r.statusCode >= 400) {
       String msg = 'Export failed (${r.statusCode})';
       try {
@@ -200,6 +202,11 @@ class ApiClient {
       LoanCheck.fromJson(await _json(_http.post(_u('/loan/check'),
           headers: _jsonHeaders,
           body: jsonEncode({'document_ids': docIds, 'template_id': templateId}))) as Map<String, dynamic>);
+
+  /// Unicode Bengali <-> SutonnyMJ (Bijoy) codes; [to] is 'bijoy' or 'unicode'.
+  Future<String> convertBangla(String text, String to) async =>
+      ((await _json(_http.post(_u('/text/convert'),
+          headers: _jsonHeaders, body: jsonEncode({'text': text, 'to': to})))) as Map<String, dynamic>)['text'] as String;
 
   /// Amount in figures -> words in English and Bengali.
   Future<Map<String, dynamic>> amountWords(String amount) async =>

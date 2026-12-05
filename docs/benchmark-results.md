@@ -116,6 +116,24 @@ No other case changed. On the user's worn photocopy (kept out of the repo) CER w
 and the mother's line is now read nearly right. Off switch: `ANALYZER_TESSERACT_VOTE=0`. Without the
 `tesseract` program and `ben.traineddata` the service works as before.
 
+## Worn NID names (v0.1.15)
+
+A second worn card from the user (kept out of the repo) read as "আগিতুপ হক" / "AZIZULHACUE", with the
+mother's label read as "যাতা" and "IDNQ". The text read did not change (CER 0.20), but the fields did:
+
+| field | before | now (suggestion shown, applied only if accepted) |
+|---|---|---|
+| Bengali name | misread, no suggestion | right, from the English name |
+| English name | two words joined | right, split into two name words |
+| mother | not found (label misread) | found; right with the suggested spelling |
+| date of birth | month misread | right, from another reading of the line |
+| father | one word misread | still wrong: the misread word is not near a name word |
+| ID number | one digit misread | still wrong |
+
+Fields right: 0 of 6 before, 4 of 6 with suggestions. The synthetic benchmark is unchanged (mean CER
+0.0116, same text in every case). A worn digit or a name the list does not know still needs checking
+by eye or the Cloud check.
+
 ## What still fails
 
 - Badly worn Bengali lines on photocopies (for example the mother's name) are still misread by the

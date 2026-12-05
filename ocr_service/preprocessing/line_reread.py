@@ -187,6 +187,10 @@ def reread_lines(regions: list[Region], image: np.ndarray,
         old_conf = conf if len(line) == 1 else sum((r.confidence or 0.0) for r in line) / len(line)
         # the page reading of a Latin line came from the Bengali model: it counts less than the English model
         weight = 0.5 if latin and latin_reader else 1.0
+        # the page's own other readings of this line (the second, stronger-cleaned pass) vote too
+        if len(line) == 1:
+            readings += [(cd.text, (cd.confidence or 0.0) * weight) for cd in line[0].candidates
+                         if cd.text and cd.confidence and cd.variant_id != "line_reread"]
         best = rover(readings, (text, old_conf * weight))
         if best is None or best.confidence < min(old_conf, 0.5) - 0.05:
             out.extend(line)

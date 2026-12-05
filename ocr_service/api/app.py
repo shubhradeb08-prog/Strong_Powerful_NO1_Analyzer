@@ -9,7 +9,7 @@ from typing import Optional
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, Response
-from pydantic import BaseModel, ValidationError as PydanticValidationError
+from pydantic import BaseModel, Field, ValidationError as PydanticValidationError
 
 from ..config import Settings, load_settings
 from ..domain.models import (
@@ -34,6 +34,11 @@ log = logging.getLogger("analyzer")
 
 class GeminiKeyIn(BaseModel):
     api_key: str
+
+
+class ConvertIn(BaseModel):
+    text: str = Field(max_length=200_000)
+    to: str = "auto"  # "bijoy" (SutonnyMJ), "unicode", or "auto" (whichever the text is not)
 
 
 class FieldValueIn(BaseModel):
@@ -108,6 +113,20 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         return {"providers": registry.describe(),
                 "note": "Local providers keep documents on this computer. Cloud providers receive data only "
                         "when a request sets allow_cloud_upload=true and names them."}
+
+    @app.post("/text/convert")
+    def convert_text(body: ConvertIn):
+        """Unicode Bengali <-> SutonnyMJ (Bijoy) codes. Runs on this computer; nothing is stored."""
+        from ..text.bijoy import DEFAULT_BIJOY_FONT, bijoy_to_unicode, looks_like_bijoy, unicode_to_bijoy
+
+        to = body.to.lower()
+        if to == "auto":
+            to = "unicode" if looks_like_bijoy(body.text) else "bijoy"
+        if to not in ("bijoy", "unicode"):
+            raise HTTPException(400, "to must be bijoy, unicode or auto")
+        out = unicode_to_bijoy(body.text) if to == "bijoy" else bijoy_to_unicode(body.text)
+        return {"text": out, "to": to,
+                "font": DEFAULT_BIJOY_FONT if to == "bijoy" else "any Unicode Bengali font (Nikosh, Kalpurush, Nirmala UI)"}
 
     @app.get("/settings/cloud")
     def cloud_settings():
@@ -307,7 +326,7 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         return {"ok": True, "field": f.model_dump()}
 
     @app.get("/documents/{document_id}/export/{fmt}")
-    def export(document_id: str, fmt: str):
+    def export(document_id: str, fmt: str, bengali_font: str = "unicode"):
         res = _doc(document_id)
         if fmt == "json":
             return Response(to_json(res), media_type="application/json")
@@ -316,7 +335,7 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
         if fmt == "csv":
             return Response(to_csv(res), media_type="text/csv")
         if fmt == "docx":
-            return Response(to_docx(res), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+            return Response(to_docx(res, bengali_font), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
         if fmt == "pdf":
             try:
                 data, warns = to_searchable_pdf(res, storage)

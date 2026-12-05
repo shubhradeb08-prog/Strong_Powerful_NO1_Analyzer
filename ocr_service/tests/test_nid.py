@@ -93,3 +93,34 @@ def test_api_accepts_suggestion_or_typed_value(client):
     nid = next(f for f in doc["fields"] if f["key"] == "nid")
     assert client.post(f"/documents/{'c' * 32}/fields/{nid['id']}/value", json={}).status_code == 400
     assert client.post(f"/documents/{'c' * 32}/fields/nope/value", json={}).status_code == 404
+
+
+def test_badly_worn_names_are_suggested_from_the_english_name_and_split_words():
+    from ocr_service.forms.fields import match_label
+    from ocr_service.forms.nid import split_joined, suggest_date
+
+    # labels misread on worn cards are still recognised
+    assert match_label("যাতা")[0] == "mother" and match_label("IDNQ")[0] == "nid"
+    # two name words read as one
+    assert split_joined("KARIMHASAM") == ["KARIM", "HASAN"]
+    assert split_joined("রহিমাবেগম") == ["রহিমা", "বেগম"]
+    assert split_joined("বাংলাদেশ") is None
+    d, f = card(["গণপ্রজাতন্ত্রী বাংলাদেশ সরকার", "জাতীয় পরিচয় পত্র", "নাম: কগিতপ হাসন", "Name: KARIMHASAM",
+                 "পিতা: মৃত আব্দুল মালেক", "যাতা: রহিমাবেগম", "Date of Birth: 05 Mar 1990", "IDNQ: 1234567890"])
+    assert f["name"].suggestion.value == "KARIM HASAN"
+    # the Bengali name is far from any name word, but the (corrected) English name says what it is
+    assert f["name_bn"].value == "কগিতপ হাসন"
+    assert f["name_bn"].suggestion.value == "করিম হাসান" and f["name_bn"].suggestion.source == "english_name"
+    assert f["mother"].suggestion.value == "রহিমা বেগম"
+    assert f["father"].suggestion is None  # মৃত (late) and the rest are known words
+    assert f["nid"].value == "1234567890"
+    # a month one letter off, only when one month fits; or another reading of the line
+    assert suggest_date("05 Mor 1990", []).value == "05 Mar 1990"
+    assert suggest_date("15 Jur 1976", []) is None  # Jun or Jul: not guessed
+    assert suggest_date("15 Jur 1976", ["Date of Birth: 15 Jun 1976"]).value == "15 Jun 1976"
+
+
+def test_english_name_never_overrides_a_different_real_bengali_name():
+    from ocr_service.forms.nid import _from_english
+
+    assert _from_english("রহিমা বেগম", "KARIM HASAN") is None

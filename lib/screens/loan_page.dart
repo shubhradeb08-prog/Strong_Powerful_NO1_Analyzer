@@ -267,7 +267,7 @@ class LoanPageState extends State<LoanPage> {
       ]),
     );
     final result = _ResultCard(check: _check, busy: _busy, onOpenDoc: widget.onOpenDoc, anySelected: selected.isNotEmpty);
-    final words = AmountWordsCard(api: api);
+    final words = Column(children: [AmountWordsCard(api: api), const SizedBox(height: 16), BanglaConverterCard(api: api)]);
     final header = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Loan tools', style: t.textTheme.headlineSmall),
       const SizedBox(height: 4),
@@ -561,6 +561,101 @@ class _AmountWordsCardState extends State<AmountWordsCard> {
           _CopyLine(text: _r!['words_en'].toString()),
           _CopyLine(text: _r!['words_bn'].toString()),
         ],
+      ]),
+    );
+  }
+}
+
+/// Unicode Bengali <-> SutonnyMJ (Bijoy) codes, for bank files typed in SutonnyMJ.
+class BanglaConverterCard extends StatefulWidget {
+  const BanglaConverterCard({super.key, required this.api});
+  final ApiClient api;
+
+  @override
+  State<BanglaConverterCard> createState() => _BanglaConverterCardState();
+}
+
+class _BanglaConverterCardState extends State<BanglaConverterCard> {
+  final _in = TextEditingController();
+  String _to = 'bijoy';
+  String? _out, _err;
+  Timer? _t;
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    _in.dispose();
+    super.dispose();
+  }
+
+  void _run() {
+    _t?.cancel();
+    _t = Timer(const Duration(milliseconds: 300), () async {
+      final v = _in.text;
+      if (v.trim().isEmpty) {
+        setState(() {
+          _out = null;
+          _err = null;
+        });
+        return;
+      }
+      try {
+        final r = await widget.api.convertBangla(v, _to);
+        if (mounted) {
+          setState(() {
+            _out = r;
+            _err = null;
+          });
+        }
+      } on ApiException catch (e) {
+        if (mounted) {
+          setState(() {
+            _out = null;
+            _err = e.message;
+          });
+        }
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return SectionCard(
+      title: 'Unicode ↔ SutonnyMJ (Bijoy)',
+      icon: Icons.translate_rounded,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SegmentedButton<String>(
+          key: const Key('banglaDirection'),
+          segments: const [
+            ButtonSegment(value: 'bijoy', label: Text('Unicode → SutonnyMJ')),
+            ButtonSegment(value: 'unicode', label: Text('SutonnyMJ → Unicode')),
+          ],
+          selected: {_to},
+          onSelectionChanged: (s) {
+            setState(() => _to = s.first);
+            _run();
+          },
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('banglaInput'),
+          controller: _in,
+          minLines: 2,
+          maxLines: 5,
+          onChanged: (_) => _run(),
+          decoration: InputDecoration(
+              isDense: true, hintText: _to == 'bijoy' ? 'করিম হাসান' : 'Kwig nvmvb (text copied from a SutonnyMJ file)'),
+        ),
+        const SizedBox(height: 8),
+        if (_err != null) Text(_err!, style: const TextStyle(color: Brand.red)),
+        if (_out != null) _CopyLine(text: _out!),
+        Text(
+            _to == 'bijoy'
+                ? 'Paste the result into Word or Excel and set its font to SutonnyMJ. It looks like English letters '
+                    'here because this app shows it without the SutonnyMJ font.'
+                : 'Real Bengali: readable in any program and in any Unicode font (Nikosh, Kalpurush, Nirmala UI).',
+            style: t.textTheme.bodySmall),
       ]),
     );
   }

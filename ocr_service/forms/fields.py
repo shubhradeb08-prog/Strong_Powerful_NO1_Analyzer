@@ -197,7 +197,8 @@ def _norm_label(s: str) -> str:
 
 
 # Letter shapes OCR engines commonly confuse in Latin text ("Narne", "IDN0").
-_OCR_FOLD = [("rn", "m"), ("vv", "w"), ("0", "o"), ("1", "l"), ("|", "l")]
+# Bengali: য/ম and ম/স are often confused on worn ID cards ("যাতা" for মাতা).
+_OCR_FOLD = [("rn", "m"), ("vv", "w"), ("0", "o"), ("q", "o"), ("1", "l"), ("|", "l"), ("য", "ম")]
 
 
 def _fold(n: str) -> str:

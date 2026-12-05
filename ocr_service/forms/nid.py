@@ -81,6 +81,41 @@ def nearest_name_word(word: str) -> Optional[str]:
     return _case(best, w, latin)
 
 
+def _resolve(part: str) -> Optional[tuple[str, int]]:
+    """(common name word, letters changed) for one part of a word, or None."""
+    if len(part) < 2:
+        return None
+    if _known(part):
+        return part, 0
+    n = nearest_name_word(part)
+    if n is None:
+        return None
+    latin = _is_latin(part)
+    return n, distance(part.casefold() if latin else part, n.casefold() if latin else n)
+
+
+def split_joined(word: str) -> Optional[list[str]]:
+    """Two name words read as one ("KARIMHASAM" -> KARIM HASAN), when exactly one split works
+    with at most one changed letter (two for long words)."""
+    w = _nfc(word).strip(_PUNCT)
+    if len(w) < 5 or _known(w):
+        return None
+    limit = (1 if len(w) <= 10 else 2) if _is_latin(w) else (1 if len(w) < 8 else 2)
+    found: dict[tuple[str, str], int] = {}
+    for i in range(2, len(w) - 1):
+        a, b = _resolve(w[:i]), _resolve(w[i:])
+        if a and b and a[1] + b[1] <= limit:
+            key = (a[0], b[0])
+            found[key] = min(found.get(key, 99), a[1] + b[1])
+    if not found:
+        return None
+    best = min(found.values())
+    picks = [k for k, d in found.items() if d == best]
+    if len(picks) != 1:
+        return None
+    return list(picks[0])
+
+
 def _case(word: str, like: str, latin: bool) -> str:
     if latin:
         return word.upper() if like.isupper() else word.title()
@@ -123,10 +158,10 @@ def _from_english(bn_value: str, en_value: str) -> Optional[str]:
         options = EN_TO_BN.get(e)
         if not options:
             return None
-        pick = min(options, key=lambda o: distance(read, o))
-        if distance(read, pick) > max(2, len(pick) // 2):
-            return None  # the Bengali line says something else, not a misreading of this name
-        out.append(pick)
+        core = read.strip(_PUNCT)
+        if _known(core) and core not in options and distance(core, min(options, key=lambda o: distance(core, o))) > 2:
+            return None  # the Bengali line clearly says another real name word: keep what is printed
+        out.append(min(options, key=lambda o: distance(core, o)))
     return " ".join(out)
 
 
@@ -169,6 +204,13 @@ def suggest_name(f: ExtractedField, english_name: Optional[str], other_readings:
     unknown = [w for w in words if not _known(w.strip(_PUNCT))]
     if not unknown:
         return None
+    if latin and len(words) == 1:
+        parts = split_joined(words[0])
+        if parts:
+            fixed = [_case(p, words[0], True) for p in parts]
+            return FieldSuggestion(value=" ".join(fixed), source="name_list",
+                                   reason=f'"{words[0]}" looks like two name words read as one: '
+                                          + " + ".join(f'"{p}"' for p in fixed) + ".")
     for r in other_readings:
         rv, _ = _strip_label(r, f.key or "")
         rw = _words(rv)
@@ -177,10 +219,25 @@ def suggest_name(f: ExtractedField, english_name: Optional[str], other_readings:
             return FieldSuggestion(value=" ".join(rw), source="other_reading",
                                    reason="Another edited copy of this line read it this way, and every word is a "
                                           "common name.")
+    others = [_words(_strip_label(r, f.key or "")[0]) for r in other_readings]
     fixed, changed = [], []
-    for w in words:
+    for i, w in enumerate(words):
         core = w.strip(_PUNCT)
         n = None if _known(core) else nearest_name_word(core)
+        if n is None and not _known(core):
+            # another reading of the same line has a common name word in this place
+            seen = {ow[i].strip(_PUNCT) for ow in others if len(ow) == len(words) and _known(ow[i].strip(_PUNCT))}
+            if len(seen) == 1:
+                n = seen.pop()
+                changed.append(f'"{core}" → "{n}" (another reading of this line)')
+                fixed.append(w.replace(core, n))
+                continue
+        if n is None and not _known(core):
+            parts = split_joined(core)
+            if parts:
+                changed.append(f'"{core}" → "{" ".join(parts)}" (two words read as one)')
+                fixed.append(w.replace(core, " ".join(parts)))
+                continue
         if n:
             alt = other_names(core, n)
             changed.append(f'"{core}" → "{n}"' + (" (or " + ", ".join(f'"{a}"' for a in alt) + ")" if alt else ""))
@@ -251,14 +308,50 @@ def refine(page: Page, fields: list[ExtractedField]) -> list[ExtractedField]:
     if is_nid(page, fields):
         new = find_by_layout(page, fields)
     mine = [f for f in fields + new if f.page_index == page.index]
-    english = next((f.value for f in mine if f.key == "name" and f.value), None)
-    for f in mine:
-        if f.key not in NAME_KEYS or not f.value or f.human_verified:
-            continue
+    english = None
+    for f in sorted(mine, key=lambda f: f.key != "name"):  # the English name first: it helps the Bengali one
         r: Optional[Region] = regions.get(f.value_region_id or "")
         readings = [c.text for c in (r.candidates if r else []) if c.text]
+        if f.human_verified or not f.value:
+            if f.key == "name" and f.value:
+                english = f.value
+            continue
+        if f.key in ("date_of_birth", "date") and f.valid is False:
+            s = suggest_date(f.value, readings)
+            if s:
+                f.suggestion = s
+                f.warnings.append(f'Suggested reading: "{s.value}". {s.reason}')
+            continue
+        if f.key not in NAME_KEYS:
+            continue
         s = suggest_name(f, english, readings)
         if s and s.value != f.value:
             f.suggestion = s
             f.warnings.append(f'Suggested spelling: "{s.value}". {s.reason}')
+        if f.key == "name":
+            english = s.value if s and all(_known(w) for w in _words(s.value)) else f.value
     return new
+
+
+_MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+
+def suggest_date(value: str, other_readings: list[str]) -> Optional[FieldSuggestion]:
+    """A date that does not parse: another reading of the line that does, or a month name one letter off."""
+    from .fields import parse_date
+
+    for r in other_readings:
+        v, _ = _strip_label(r, "date_of_birth")
+        if v and v != value and parse_date(v)[0]:
+            return FieldSuggestion(value=v, source="other_reading",
+                                   reason="Another reading of this line gives a valid date.")
+    m = re.match(r"^(\s*\d{1,2}\s+)([A-Za-z]{3,9})(\.?\s+\d{4}\s*)$", value)
+    if m:
+        word = m.group(2)
+        near = [x for x in _MONTH_NAMES if distance(word[:3].casefold(), x) == 1]
+        if len(near) == 1:
+            fixed = m.group(1) + _case(near[0], word, True).title() + m.group(3)
+            if parse_date(fixed)[0]:
+                return FieldSuggestion(value=" ".join(fixed.split()), source="date_check",
+                                       reason=f'"{word}" is one letter away from the month "{near[0].title()}".')
+    return None

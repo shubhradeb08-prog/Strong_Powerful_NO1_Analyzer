@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from ..forms.fields import KNOWN_LABELS, _norm_label, match_label
+from ..text.bijoy import bijoy_to_unicode, is_bijoy_font, unicode_to_bijoy
 
 PLACEHOLDER = re.compile(r"\{\{\s*([^{}]{1,60}?)\s*\}\}")
 _BLANK = re.compile(r"[_.…]{3,}")
@@ -135,6 +136,34 @@ def _fill_text(text: str, res: Resolver, report: FillReport, where: str, labels:
     return out
 
 
+def _run_is_mj(run, para_font: Optional[str], default_font: Optional[str]) -> bool:
+    from docx.oxml.ns import qn
+
+    name = run.font.name
+    if name is None and run._element.rPr is not None and run._element.rPr.rFonts is not None:
+        name = run._element.rPr.rFonts.get(qn("w:ascii")) or run._element.rPr.rFonts.get(qn("w:hAnsi"))
+    return is_bijoy_font(name or para_font or default_font)
+
+
+def _para_mj(p, default_font: Optional[str]) -> bool:
+    """Whether the paragraph's text is typed in a SutonnyMJ/Bijoy font (then it holds Bijoy codes)."""
+    para_font = p.style.font.name if p.style is not None and p.style.font is not None else None
+    runs = [r for r in p.runs if r.text.strip()]
+    if not runs:
+        return is_bijoy_font(para_font or default_font)
+    return all(_run_is_mj(r, para_font, default_font) for r in runs)
+
+
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def _to_mj(text: str, report: FillReport, where: str) -> str:
+    if _LATIN.search(text):
+        report.warnings.append(f"{where}: English letters were written into a SutonnyMJ (Bijoy) spot, where they show "
+                               "as Bengali-looking signs. Change the font of that value to Arial in Word.")
+    return unicode_to_bijoy(text)
+
+
 def fill_docx(data: bytes, values: dict[str, str], labels: bool = True) -> tuple[bytes, FillReport]:
     import docx
 
@@ -143,20 +172,30 @@ def fill_docx(data: bytes, values: dict[str, str], labels: bool = True) -> tuple
     except Exception as e:
         raise FillError("This Word file could not be opened. Save it as .docx and try again.") from e
     res, report = Resolver(values), FillReport()
+    try:
+        default_font = d.styles["Normal"].font.name
+    except KeyError:
+        default_font = None
+    mj_spots = 0
     for i, p in enumerate(_iter_paragraphs(d)):
-        text = p.text
+        mj = _para_mj(p, default_font)
+        text = bijoy_to_unicode(p.text) if mj else p.text  # read a SutonnyMJ paragraph as real Bengali
         if not text or ("{{" not in text and not (labels and _BLANK.search(text))):
             continue
-        new = _fill_text(text, res, report, f"paragraph {i + 1}", labels)
+        where = f"paragraph {i + 1}"
+        new = _fill_text(text, res, report, where, labels)
         if new != text:
             # keep run formatting when each placeholder sits inside one run
-            per_run = [_fill_text(r.text, res, FillReport(), "", labels) for r in p.runs]
+            run_texts = [bijoy_to_unicode(r.text) if mj else r.text for r in p.runs]
+            per_run = [_fill_text(t, res, FillReport(), "", labels) for t in run_texts]
+            if mj:
+                mj_spots += 1
             if p.runs and "".join(per_run) == new:
-                for r, t in zip(p.runs, per_run):
-                    if r.text != t:
-                        r.text = t
+                for r, old, t in zip(p.runs, run_texts, per_run):
+                    if old != t:
+                        r.text = _to_mj(t, report, where) if mj else t
             else:
-                _set_paragraph_text(p, new)
+                _set_paragraph_text(p, _to_mj(new, report, where) if mj else new)
     if labels:
         for ti, t in enumerate(d.tables):
             for ri, row in enumerate(t.rows):
@@ -165,16 +204,24 @@ def fill_docx(data: bytes, values: dict[str, str], labels: bool = True) -> tuple
                     a, b = cells[ci], cells[ci + 1]
                     if a._tc is b._tc or not a.text.strip() or b.text.strip():
                         continue
-                    key = res.label_key(a.text)
+                    a_mj = bool(a.paragraphs) and _para_mj(a.paragraphs[0], default_font)
+                    key = res.label_key(bijoy_to_unicode(a.text) if a_mj else a.text)
                     val = _value_text(values, key) if key else None
                     if val is None:
                         continue
+                    b_mj = _para_mj(b.paragraphs[0], default_font) if b.paragraphs else False
+                    where = f"table {ti + 1}, row {ri + 1}"
+                    put = _to_mj(val, report, where) if b_mj else val
+                    mj_spots += b_mj
                     if b.paragraphs:
-                        _set_paragraph_text(b.paragraphs[0], val)
+                        _set_paragraph_text(b.paragraphs[0], put)
                     else:
-                        b.add_paragraph(val)
-                    report.filled.append({"where": f"table {ti + 1}, row {ri + 1}", "spot": a.text.strip(),
+                        b.add_paragraph(put)
+                    report.filled.append({"where": where, "spot": (bijoy_to_unicode(a.text) if a_mj else a.text).strip(),
                                           "key": key, "value": val})
+    if mj_spots:
+        report.warnings.append(f"{mj_spots} spot(s) are in SutonnyMJ (Bijoy); their values were written in Bijoy "
+                               "so they show correctly in that font.")
     out = io.BytesIO()
     d.save(out)
     return out.getvalue(), report
@@ -204,7 +251,8 @@ def fill_xlsx(data: bytes, values: dict[str, str], labels: bool = True,
                 if isinstance(c, MergedCell) or not isinstance(c.value, str):
                     continue
                 where = f"{ws.title}!{c.coordinate}"
-                text = c.value
+                mj = is_bijoy_font(c.font.name if c.font is not None else None)
+                text = bijoy_to_unicode(c.value) if mj else c.value
                 whole = PLACEHOLDER.fullmatch(text.strip())
                 if whole:
                     key = res.key_for(whole.group(1))
@@ -216,14 +264,14 @@ def fill_xlsx(data: bytes, values: dict[str, str], labels: bool = True,
                 if "{{" in text:
                     new = _fill_text(text, res, report, where, labels=False)
                     if new != text:
-                        c.value = new
+                        c.value = _to_mj(new, report, where) if mj else new
                     continue
                 if not labels:
                     continue
                 if _BLANK.search(text):
                     new = _fill_text(text, res, report, where, labels=True)
                     if new != text:
-                        c.value = new
+                        c.value = _to_mj(new, report, where) if mj else new
                         continue
                 key = res.label_key(text)
                 if key is None or len(text) > 60:
@@ -237,7 +285,8 @@ def fill_xlsx(data: bytes, values: dict[str, str], labels: bool = True,
                         continue
                     if t.value in (None, ""):
                         n = number(val) if (number and key in _NUMERIC_KEYS) else None
-                        t.value = n if n is not None else val
+                        t_mj = is_bijoy_font(t.font.name if t.font is not None else None)
+                        t.value = n if n is not None else (_to_mj(val, report, where) if t_mj else val)
                         report.filled.append({"where": f"{ws.title}!{t.coordinate}", "spot": text.strip(),
                                               "key": key, "value": val})
                     break

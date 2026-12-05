@@ -83,6 +83,12 @@ try:
           "excel", len(vx), "bytes")
     if cats["entries"] != 1 or vx[:2] != b"PK":
         sys.exit("the documents vault is not working in the packaged service")
+    creq = urllib.request.Request(f"http://127.0.0.1:{PORT}/text/convert", json.dumps(
+        {"text": "\u0995\u09b0\u09bf\u09ae", "to": "bijoy"}).encode(), {"Content-Type": "application/json"})
+    conv = json.load(urllib.request.urlopen(creq, timeout=10))
+    print("SutonnyMJ converter:", conv["text"])
+    if conv["text"] != "Kwig":
+        sys.exit("the SutonnyMJ converter is not working in the packaged service")
     print("smoke test passed")
 finally:
     proc.kill()
