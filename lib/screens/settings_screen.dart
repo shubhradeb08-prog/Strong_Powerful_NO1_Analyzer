@@ -7,6 +7,7 @@ import '../services/api_client.dart';
 import '../services/problem_report.dart';
 import '../services/updates.dart';
 import 'home_screen.dart' show downloadUpdate;
+import '../widgets/folder_import.dart';
 import '../widgets/gemini_key_card.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -86,6 +87,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         const SizedBox(height: 12),
         if (s.serviceOnline == true) GeminiKeyCard(state: s),
+        const Divider(height: 32),
+        const FoldersCard(),
         const Divider(height: 32),
         _VersionTile(state: s),
         ListTile(

@@ -149,3 +149,21 @@ def test_an_application_with_an_nid_number_is_filed_as_an_application():
     s = suggest(application_doc(), cats)
     assert s["best"]["subcategory"] == "application"
     assert all(o["subcategory"] != "nid" or o["score"] < s["best"]["score"] for o in s["others"])
+
+
+def test_files_kept_with_an_entry_are_never_replaced_and_survive_removal(client, settings):
+    e = client.post("/vault/entries", json={"title": "Karim loan file", "category": "loan",
+                                            "subcategory": "application"}).json()
+    url = f"/vault/entries/{e['id']}/files"
+    a = client.post(url, files={"file": ("sanction_filled.docx", b"one", "application/octet-stream")}).json()
+    b = client.post(url, files={"file": ("sanction_filled.docx", b"two", "application/octet-stream")}).json()
+    assert a["name"] == "sanction_filled.docx" and b["name"] == "sanction_filled (2).docx"
+    assert client.get(f"{url}/sanction_filled.docx").content == b"one"  # the first file is untouched
+    assert {f["name"] for f in client.get(f"/vault/entries/{e['id']}").json()["files"]} == \
+        {"sanction_filled.docx", "sanction_filled (2).docx"}
+    assert client.post(url, files={"file": ("run.exe", b"x", "application/octet-stream")}).status_code == 400
+    assert client.post(url, files={"file": ("../../evil.txt", b"x", "text/plain")}).json()["name"] == "evil.txt"
+    assert client.get(f"{url}/..%2F..%2Fsecret").status_code == 404
+    assert client.delete(f"/vault/entries/{e['id']}").status_code == 200
+    removed = list((settings.data_dir / "_vault" / "_removed").iterdir())
+    assert len(removed) == 1 and (removed[0] / "files" / "sanction_filled.docx").read_bytes() == b"one"

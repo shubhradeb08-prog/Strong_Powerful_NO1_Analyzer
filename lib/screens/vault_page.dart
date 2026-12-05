@@ -8,6 +8,7 @@ import '../providers/app_state.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dashboard_widgets.dart';
+import '../widgets/save_output.dart';
 
 const _xlsxMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -101,12 +102,36 @@ class VaultPageState extends State<VaultPage> {
     if (saved == true) reload();
   }
 
+  Future<void> _saveFile(VaultEntry e, VaultFile f) async {
+    try {
+      final bytes = await api.vaultFile(e.id!, f.name);
+      if (mounted) await saveOutput(context, api, bytes, f.name, 'application/octet-stream', title: 'Save a copy');
+    } on ApiException catch (x) {
+      _snack(x.message);
+    }
+  }
+
+  Future<void> _addFile(VaultEntry e) async {
+    final files = await FilePicker.pickFiles(dialogTitle: 'Choose files (you can select several) to keep with "${e.title}"');
+    if (files.isEmpty) return;
+    try {
+      for (final f in files) {
+        await api.addVaultFile(e.id!, f.name, await f.readAsBytes());
+      }
+      _snack('${files.length} file(s) kept with "${e.title}". Your originals are not changed.');
+      reload();
+    } on ApiException catch (x) {
+      _snack(x.message);
+    }
+  }
+
   Future<void> _delete(VaultEntry e) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Remove from the vault?'),
-        content: Text('"${e.title}" is removed from the vault. The document itself is not deleted.'),
+        content: Text('"${e.title}" is removed from the vault. The document itself is not deleted, and the entry with its '
+            'files is kept in the vault\'s _removed folder.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),
@@ -253,6 +278,8 @@ class VaultPageState extends State<VaultPage> {
             path: o.label(e.category, e.subcategory),
             onEdit: () => _edit(e),
             onDelete: () => _delete(e),
+            onFile: (f) => _saveFile(e, f),
+            onAddFile: () => _addFile(e),
             onOpenDoc: e.documentId != null && !e.documentMissing ? () => widget.onOpenDoc(e.documentId!) : null,
           ),
     ]);
@@ -391,7 +418,9 @@ class _Guidance extends StatelessWidget {
 
 class _EntryCard extends StatelessWidget {
   const _EntryCard({required this.entry, required this.path, required this.onEdit, required this.onDelete,
-      this.onOpenDoc});
+      this.onOpenDoc, required this.onFile, required this.onAddFile});
+  final void Function(VaultFile) onFile;
+  final VoidCallback onAddFile;
   final VaultEntry entry;
   final String path;
   final VoidCallback onEdit, onDelete;
@@ -413,6 +442,8 @@ class _EntryCard extends StatelessWidget {
               Expanded(child: Text(e.title, style: t.textTheme.titleMedium)),
               if (onOpenDoc != null)
                 IconButton(tooltip: 'Open the document', onPressed: onOpenDoc, icon: const Icon(Icons.open_in_new)),
+              IconButton(tooltip: 'Keep a file with this entry', onPressed: onAddFile,
+                  icon: const Icon(Icons.attach_file_rounded)),
               IconButton(tooltip: 'Edit', onPressed: onEdit, icon: const Icon(Icons.edit_outlined)),
               IconButton(tooltip: 'Remove from the vault', onPressed: onDelete, icon: const Icon(Icons.delete_outline)),
             ]),
@@ -441,6 +472,18 @@ class _EntryCard extends StatelessWidget {
             ],
             if (e.whenToUse.isNotEmpty)
               Text('When: ${e.whenToUse}', maxLines: 2, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+            if (e.files.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final f in e.files)
+                  ActionChip(
+                    avatar: const Icon(Icons.description_outlined, size: 16),
+                    label: Text(f.name),
+                    tooltip: 'Save a copy (computer or Google Drive)',
+                    onPressed: () => onFile(f),
+                  ),
+              ]),
+            ],
           ]),
         ),
       ),

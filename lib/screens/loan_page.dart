@@ -9,6 +9,8 @@ import '../providers/app_state.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dashboard_widgets.dart';
+import '../models/vault.dart';
+import '../widgets/save_output.dart';
 
 const _xlsxMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const _docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -114,7 +116,10 @@ class LoanPageState extends State<LoanPage> {
       final base = f.name.contains('.') ? f.name.substring(0, f.name.lastIndexOf('.')) : f.name;
       final save = await showDialog<bool>(context: context, builder: (_) => FillReportDialog(result: res));
       if (save == true) {
-        await _save(Uint8List.fromList(res.bytes), '${base}_filled.${res.kind}', res.mime, 'Save the filled copy');
+        if (mounted) {
+          await saveOutput(context, api, Uint8List.fromList(res.bytes), '${base}_filled.${res.kind}', res.mime,
+              title: 'Save the filled copy');
+        }
       }
     } on ApiException catch (e) {
       _snack(e.message);
@@ -127,7 +132,9 @@ class LoanPageState extends State<LoanPage> {
     setState(() => _busy = true);
     try {
       final bytes = await api.loanBatchExcel(selected.toList(), _templateId);
-      await _save(bytes, '${_baseName}_loan_check.xlsx', _xlsxMime, 'Save the Excel workbook');
+      if (mounted) {
+        await saveOutput(context, api, bytes, '${_baseName}_loan_check.xlsx', _xlsxMime, title: 'Save the Excel workbook');
+      }
     } on ApiException catch (e) {
       _snack(e.message);
     } finally {
@@ -142,6 +149,18 @@ class LoanPageState extends State<LoanPage> {
     } on ApiException catch (e) {
       _snack(e.message);
     }
+  }
+
+  /// Adds the documents of the chosen vault entries to this loan file.
+  Future<void> _fromVault() async {
+    final picked = await showDialog<List<VaultEntry>>(
+        context: context, builder: (_) => VaultEntryChooser(api: api, withDocumentsOnly: true, multi: true));
+    if (picked == null || picked.isEmpty) return;
+    final have = widget.state.documents.map((d) => d.documentId).toSet();
+    final ids = [for (final e in picked) if (e.documentId != null && have.contains(e.documentId)) e.documentId!];
+    selected.addAll(ids);
+    _snack('${ids.length} document(s) added from the Vault.');
+    _changed();
   }
 
   Future<void> _newTemplate() async {
@@ -192,6 +211,7 @@ class LoanPageState extends State<LoanPage> {
         on ? selected.add(id) : selected.remove(id);
         _changed();
       },
+      onFromVault: _fromVault,
       onAll: (ids) {
         selected
           ..clear()
@@ -304,7 +324,8 @@ class LoanPageState extends State<LoanPage> {
 
 class _DocPicker extends StatelessWidget {
   const _DocPicker({required this.docs, required this.selected, required this.filter, required this.onFilter,
-      required this.onToggle, required this.onAll});
+      required this.onToggle, required this.onAll, required this.onFromVault});
+  final VoidCallback onFromVault;
   final List<DocSummary> docs;
   final Set<String> selected;
   final String filter;
@@ -328,11 +349,16 @@ class _DocPicker extends StatelessWidget {
         Expanded(
           child: TextField(
             onChanged: onFilter,
-            decoration: const InputDecoration(hintText: 'Filter by file name', isDense: true,
+            decoration: const InputDecoration(hintText: 'Filter', isDense: true,
                 prefixIcon: Icon(Icons.filter_list_rounded)),
           ),
         ),
         const SizedBox(width: 8),
+        TextButton.icon(
+            key: const Key('fromVault'),
+            onPressed: onFromVault,
+            icon: const Icon(Icons.inventory_2_outlined, size: 18),
+            label: const Text('From Vault')),
         TextButton(onPressed: () => onAll(shown.map((d) => d.documentId)), child: const Text('All')),
         TextButton(onPressed: selected.isEmpty ? null : () => onAll(const []), child: const Text('None')),
       ]),

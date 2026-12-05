@@ -223,10 +223,71 @@ class VaultStore:
         return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(d.glob("v*.json"), reverse=True)]
 
     def delete(self, entry_id: str) -> None:
+        """Takes the entry out of the vault. Its folder (versions and attached files) is moved to
+        _removed, not erased, so nothing saved into the vault is lost by a wrong click."""
         d = self._dir(entry_id)
         if not d.exists():
             raise VaultError("vault entry not found")
-        shutil.rmtree(d)
+        bin_ = self.folder / "_removed"
+        bin_.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(d), str(bin_ / f"{entry_id}-{datetime.now(timezone.utc):%Y%m%d%H%M%S}"))
+
+    # ---- files attached to an entry (filled formats, loan check workbooks, letters) ----------------
+
+    MAX_FILE = 50 << 20
+    FILE_TYPES = {".pdf", ".docx", ".xlsx", ".doc", ".xls", ".jpg", ".jpeg", ".png", ".txt", ".csv"}
+
+    def _files_dir(self, entry_id: str) -> Path:
+        self.get(entry_id)  # must exist
+        return self._dir(entry_id) / "files"
+
+    @staticmethod
+    def safe_file_name(name: str) -> str:
+        name = unicodedata.normalize("NFC", Path(name or "").name).strip()
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", name).strip(" .")
+        return name[:150] or "file"
+
+    def add_file(self, entry_id: str, name: str, data: bytes) -> dict:
+        """Saves a file into the entry. An existing file is never replaced: a new name like "x (2).docx"
+        is used instead."""
+        if len(data) > self.MAX_FILE:
+            raise VaultError("the file is larger than 50 MB")
+        name = self.safe_file_name(name)
+        stem, ext = os.path.splitext(name)
+        if ext.lower() not in self.FILE_TYPES:
+            raise VaultError(f"{ext or 'this'} files cannot be kept in the vault")
+        d = self._files_dir(entry_id)
+        d.mkdir(parents=True, exist_ok=True)
+        n = 1
+        while True:
+            cand = name if n == 1 else f"{stem} ({n}){ext}"
+            try:
+                with open(d / cand, "xb") as fh:  # "x": fails if the name is taken
+                    fh.write(data)
+                break
+            except FileExistsError:
+                n += 1
+        return self._file_info(d / cand)
+
+    @staticmethod
+    def _file_info(p: Path) -> dict:
+        st = p.stat()
+        return {"name": p.name, "size_bytes": st.st_size,
+                "saved_at": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(timespec="seconds")}
+
+    def files(self, entry_id: str) -> list[dict]:
+        d = self._dir(entry_id) / "files"
+        if not d.exists():
+            return []
+        return sorted((self._file_info(p) for p in d.iterdir() if p.is_file()), key=lambda f: f["saved_at"],
+                      reverse=True)
+
+    def file_path(self, entry_id: str, name: str) -> Path:
+        d = self._files_dir(entry_id)
+        p = d / self.safe_file_name(name)
+        if p.name != name or not p.is_file():
+            raise VaultError("file not found")
+        return p
 
     def entries(self) -> list[dict]:
         out = []

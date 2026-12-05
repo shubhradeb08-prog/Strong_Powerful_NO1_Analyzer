@@ -4,8 +4,8 @@ from __future__ import annotations
 from datetime import date
 from typing import Callable, Optional
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import Response
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
 
 from ..domain.models import DocumentResult
 from ..vault.index import counts, find, index_workbook
@@ -29,7 +29,8 @@ def register(app: FastAPI, vault: VaultStore, load_doc: Callable[[str], Document
 
     def _with_doc(e: dict, files: dict[str, str]) -> dict:
         d = e.get("document_id")
-        return {**e, "document_filename": files.get(d) if d else None, "document_missing": bool(d) and d not in files}
+        return {**e, "document_filename": files.get(d) if d else None, "document_missing": bool(d) and d not in files,
+                "files": vault.files(e["id"])}
 
     def _check_doc(body: EntryIn) -> None:
         if body.document_id:
@@ -126,6 +127,32 @@ def register(app: FastAPI, vault: VaultStore, load_doc: Callable[[str], Document
         except VaultError as e:
             raise _err(e)
         return {"ok": True}
+
+    @app.post("/vault/entries/{entry_id}/files", status_code=201)
+    async def add_file(entry_id: str, file: UploadFile = File(...)):
+        """Keeps a file (a filled bank format, a loan check workbook, a letter) with the entry.
+        An existing file of the same name is never replaced."""
+        data = await file.read(vault.MAX_FILE + 1)
+        try:
+            return vault.add_file(entry_id, file.filename or "file", data)
+        except VaultError as e:
+            raise _err(e)
+
+    @app.get("/vault/entries/{entry_id}/files")
+    def list_files(entry_id: str):
+        try:
+            vault.get(entry_id)
+        except VaultError as e:
+            raise _err(e)
+        return {"files": vault.files(entry_id)}
+
+    @app.get("/vault/entries/{entry_id}/files/{name}")
+    def get_file(entry_id: str, name: str):
+        try:
+            p = vault.file_path(entry_id, name)
+        except VaultError as e:
+            raise _err(e)
+        return FileResponse(p, filename=p.name)
 
     @app.get("/vault/suggest/{document_id}")
     def suggest_for(document_id: str):

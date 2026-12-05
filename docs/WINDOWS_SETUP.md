@@ -211,3 +211,24 @@ checks, and (Bengali name) for matching the English name. Nothing is saved until
 Settings shows the app and service version and a **Check for updates** button. When a newer installer is
 released, a strip at the top offers **Download update**. Documents read by an older version show a
 **Read again now** button, because the newer reading rules only fully apply when the card is read again.
+
+## Bengali letters look broken
+
+The app now carries its own Bengali font (Hind Siliguri, SIL Open Font License), so conjuncts and vowel signs
+are drawn the same way on every PC instead of depending on the Windows fonts. Readings with letter marks that
+cannot stand where they are (for example two vowel signs on one letter, "প্রসঙ্গেো") are tidied when a document
+is read; press **Read again** on older documents. Text shown as Latin letters such as "Kwig" is SutonnyMJ
+(Bijoy) text: convert it in Loan tools → Unicode ↔ SutonnyMJ.
+
+## Loan tools, Vault and Google Drive
+
+- **Loan tools → From Vault** adds the documents of chosen vault entries to the loan file.
+- After **Fill bank format** or **Export to Excel**, choose where to keep the file: this computer, **the Vault**
+  (kept with a vault entry, for example the borrower's loan file; a file with the same name is never replaced),
+  or **Google Drive**.
+- Google Drive uses **Google Drive for desktop** with your own Google sign-in: files are saved into
+  "Document Analyzer" in your Drive folder and Drive uploads them. Settings shows the folder it found.
+- **Import from Drive / folders** (top bar) copies files from Google Drive or from folders you add in Settings
+  (for example other programs' data folders). The app only reads those folders; it never changes, moves or
+  deletes anything in them.
+- Removing a vault entry moves it, with its files, to the vault's `_removed` folder instead of erasing it.

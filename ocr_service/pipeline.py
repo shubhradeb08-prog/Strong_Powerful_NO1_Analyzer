@@ -27,6 +27,7 @@ from .domain.models import (
     JobStatus,
     Page,
     ProcessingOptions,
+    RegionSource,
     RegionType,
     Severity,
     StageTiming,
@@ -45,6 +46,7 @@ from .preprocessing.variants import plan_variants, run_plan
 from .providers.registry import ProviderRegistry, check_upload_consent
 from .providers.routing import Cancelled, run_recognition
 from .storage import Storage
+from .text.bengali import tidy as tidy_bengali
 from .validation import Detected
 from .version import FIELDS_VERSION, VERSION
 
@@ -188,6 +190,17 @@ class Pipeline:
 
             with self._stage(result, "merge", progress, cancel):
                 for page in result.pages:
+                    for r in page.regions:
+                        if r.source != RegionSource.PROVIDER:
+                            continue  # typed text (Word, PDF text layer) is kept exactly
+                        if r.text and not r.human_verified:
+                            fixed = tidy_bengali(r.text)
+                            if fixed != r.text:
+                                r.warnings.append("Removed letter marks that cannot stand there "
+                                                  "(they showed as broken letters).")
+                                r.text = fixed
+                        for c in r.candidates:
+                            c.text = tidy_bengali(c.text)
                     page.regions = assign_reading_order(page.regions)
 
             with self._stage(result, "review_ranking", progress, cancel):

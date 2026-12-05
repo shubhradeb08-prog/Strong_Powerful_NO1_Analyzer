@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/ai_bridge.dart';
 import '../services/api_client.dart';
+import '../theme/app_theme.dart' show bengaliFallback;
 import '../services/clipboard_image.dart';
 import '../services/updates.dart' show openInBrowser;
 
@@ -271,7 +272,7 @@ class _AiBridgePageState extends State<AiBridgePage> {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(color: t.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
-              child: SelectableText(b.prompt, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+              child: SelectableText(b.prompt, style: const TextStyle(fontFamily: 'monospace', fontSize: 12, fontFamilyFallback: bengaliFallback)),
             ),
           ],
         ),

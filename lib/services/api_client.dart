@@ -298,6 +298,15 @@ class ApiClient {
       ? _http.post(_u('/vault/entries'), headers: _jsonHeaders, body: jsonEncode(e.toJson()))
       : _http.put(_u('/vault/entries/${e.id}'), headers: _jsonHeaders, body: jsonEncode(e.toJson()))) as Map<String, dynamic>);
 
+  Future<VaultFile> addVaultFile(String entryId, String name, List<int> bytes) async {
+    final req = http.MultipartRequest('POST', _u('/vault/entries/$entryId/files'))
+      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: name));
+    return VaultFile.fromJson((await _json(_http.send(req).then(http.Response.fromStream))) as Map<String, dynamic>);
+  }
+
+  Future<Uint8List> vaultFile(String entryId, String name) =>
+      _bytes(_http.get(_u('/vault/entries/$entryId/files/${Uri.encodeComponent(name)}')), 'Download');
+
   Future<void> deleteVaultEntry(String id) => _json(_http.delete(_u('/vault/entries/$id')));
 
   Future<VaultSuggestion> vaultSuggest(String docId) async =>

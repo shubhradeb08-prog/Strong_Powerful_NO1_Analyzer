@@ -69,6 +69,9 @@ class VaultEntry {
   final bool documentMissing;
   final int version;
 
+  /// Files kept with the entry (filled formats, loan check workbooks, letters).
+  final List<VaultFile> files;
+
   VaultEntry({
     this.id,
     required this.title,
@@ -87,6 +90,7 @@ class VaultEntry {
     this.matchIn,
     this.updatedAt,
     this.version = 0,
+    this.files = const [],
   });
 
   factory VaultEntry.fromJson(Map<String, dynamic> j) => VaultEntry(
@@ -107,6 +111,7 @@ class VaultEntry {
         matchIn: j['match_in'] as String?,
         updatedAt: j['updated_at'] as String?,
         version: (j['version'] as num?)?.toInt() ?? 0,
+        files: [for (final f in (j['files'] as List? ?? const [])) VaultFile.fromJson(f as Map<String, dynamic>)],
       );
 
   Map<String, dynamic> toJson() => {
@@ -146,4 +151,13 @@ class VaultSuggestion {
       VaultEntry.fromJson(j['draft'] as Map<String, dynamic>),
     );
   }
+}
+
+class VaultFile {
+  VaultFile(this.name, this.sizeBytes, this.savedAt);
+  final String name;
+  final int sizeBytes;
+  final String savedAt;
+  factory VaultFile.fromJson(Map<String, dynamic> j) =>
+      VaultFile(j['name'].toString(), (j['size_bytes'] as num?)?.toInt() ?? 0, (j['saved_at'] ?? '').toString());
 }

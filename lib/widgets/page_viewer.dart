@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/document_result.dart';
+import '../theme/app_theme.dart' show bengaliFallback;
 import '../utils/format.dart';
 
 /// Shows a rendered page with region boxes coloured by confidence tier.
@@ -73,7 +74,8 @@ class _BoxPainter extends CustomPainter {
   void _label(Canvas canvas, Size size, Rect box, String text) {
     final fontSize = (box.height * 0.55).clamp(10.0, 16.0);
     final tp = TextPainter(
-      text: TextSpan(text: '✎ $text', style: TextStyle(color: Colors.white, fontSize: fontSize, fontWeight: FontWeight.w600)),
+      text: TextSpan(text: '✎ $text', style: TextStyle(color: Colors.white, fontSize: fontSize, fontWeight: FontWeight.w600,
+          fontFamilyFallback: bengaliFallback)),
       textDirection: TextDirection.ltr,
       maxLines: 1,
       ellipsis: '…',

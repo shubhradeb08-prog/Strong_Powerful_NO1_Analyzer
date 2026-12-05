@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+/// Bundled Bengali font, used for every Bengali letter (Latin text keeps the system font).
+const bengaliFallback = ['HindSiliguri'];
+
 /// Brand colours: deep maroon with an olive green accent. (Names kept for older code:
 /// `navy` is the maroon, `gold` the olive.)
 class Brand {
@@ -74,7 +77,7 @@ ThemeData buildTheme(Brightness b) {
     surfaceContainerHigh: dark ? const Color(0xFF2A1A1F) : const Color(0xFFFAF8F2),
     surfaceContainerHighest: dark ? const Color(0xFF332127) : const Color(0xFFEFEADF),
   );
-  final base = ThemeData(colorScheme: scheme, useMaterial3: true, brightness: b);
+  final base = ThemeData(colorScheme: scheme, useMaterial3: true, brightness: b, fontFamilyFallback: bengaliFallback);
   final text = base.textTheme.apply(bodyColor: p.text, displayColor: p.text);
   final radius = BorderRadius.circular(14);
   final disabledBg = p.text.withValues(alpha: dark ? 0.14 : 0.10);

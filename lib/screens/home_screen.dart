@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../providers/app_state.dart';
 import '../services/api_client.dart';
 import '../services/updates.dart';
+import '../widgets/folder_import.dart';
 import '../theme/app_theme.dart';
 import 'batch_dialog.dart';
 import 'dashboard_page.dart';
@@ -66,6 +67,11 @@ class _HomeScreenState extends State<HomeScreen> {
       pending.add((name: f.name, bytes: await f.readAsBytes()));
     }
     await _process(pending);
+  }
+
+  Future<void> _importFolders() async {
+    final files = await showFolderImport(context, s);
+    if (files.isNotEmpty && mounted) await _process(files);
   }
 
   Future<void> _dropped(DropDoneDetails d) async {
@@ -217,6 +223,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   }),
                   onRefresh: s.refresh,
                   onAnalyse: _pick,
+                  onImport: _importFolders,
                 ),
                 Expanded(child: page),
               ]),
@@ -300,7 +307,8 @@ class _ServiceDot extends StatelessWidget {
 
 class _TopBar extends StatelessWidget {
   const _TopBar({required this.controller, required this.online, required this.onSearch, required this.onRefresh,
-      required this.onAnalyse});
+      required this.onAnalyse, required this.onImport});
+  final VoidCallback onImport;
   final TextEditingController controller;
   final bool online;
   final void Function(String) onSearch;
@@ -328,6 +336,21 @@ class _TopBar extends StatelessWidget {
         ),
         const Spacer(),
         IconButton(tooltip: 'Refresh', onPressed: onRefresh, icon: const Icon(Icons.refresh_rounded)),
+        const SizedBox(width: 8),
+        if (MediaQuery.sizeOf(context).width >= 1200)
+          OutlinedButton.icon(
+            key: const Key('importFolders'),
+            onPressed: online ? onImport : null,
+            icon: const Icon(Icons.drive_folder_upload_rounded),
+            label: const Text('Import from Drive / folders'),
+          )
+        else
+          IconButton(
+            key: const Key('importFolders'),
+            tooltip: 'Import from Google Drive or your folders',
+            onPressed: online ? onImport : null,
+            icon: const Icon(Icons.drive_folder_upload_rounded),
+          ),
         const SizedBox(width: 8),
         FilledButton.icon(
           onPressed: online ? onAnalyse : null,
