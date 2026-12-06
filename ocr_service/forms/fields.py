@@ -183,12 +183,46 @@ KNOWN_LABELS: dict[str, list[str]] = {
     "loan_purpose": ["Purpose", "Purpose of Loan", "Loan Purpose", "ঋণের উদ্দেশ্য", "উদ্দেশ্য"],
     "guarantor": ["Guarantor", "Guarantor Name", "জামিনদার", "জামিনদারের নাম"],
     "monthly_income": ["Monthly Income", "মাসিক আয়"],
+    # Land papers (khatian, mutation order, land tax receipt, deed) and other loan-file papers.
+    # Exact aliases here also stop land labels such as "জমির পরিমাণ" being taken as a loan amount.
+    "khatian_no": ["খতিয়ান নং", "খতিয়ান নম্বর", "Khatian No", "খঃ নং"],
+    "old_khatian_no": ["পূর্বের খতিয়ান নং", "পুরাতন খতিয়ান নং", "Old Khatian No"],
+    "new_khatian_no": ["নতুন খতিয়ান নং", "নামজারি খতিয়ান নং", "সৃজিত খতিয়ান নং", "New Khatian No"],
+    "mouza": ["মৌজা", "মৌজার নাম", "Mouza"],
+    "jl_no": ["জে.এল. নং", "জেএল নং", "জে.এল নং", "জে এল নং", "JL No", "J.L. No"],
+    "district": ["জেলা", "District"],
+    "upazila": ["উপজেলা", "থানা", "উপজেলা/থানা", "Upazila", "Thana"],
+    "owner_name": ["মালিকের নাম", "মালিক", "Owner Name", "Owner's Name"],
+    "share": ["অংশ", "Share"],
+    "land_area": ["জমির পরিমাণ", "মোট জমি", "জমির মোট পরিমাণ", "Land Area", "Area of Land"],
+    "dag_no": ["দাগ নং", "দাগ নম্বর", "Dag No", "Plot No"],
+    "land_class": ["জমির শ্রেণি", "জমির শ্রেণী", "শ্রেণি", "শ্রেণী", "Land Class"],
+    "mutation_case_no": ["মোকদ্দমা নং", "নামজারি মোকদ্দমা নং", "নামজারি কেস নং", "Mutation Case No"],
+    "order_date": ["আদেশের তারিখ", "Order Date"],
+    "transfer_basis": ["হস্তান্তরের সূত্র", "প্রাপ্তির সূত্র", "Basis of Transfer"],
+    "receipt_no": ["রসিদ নং", "দাখিলা নং", "Receipt No"],
+    "holding_no": ["হোল্ডিং নং", "Holding No"],
+    "fiscal_year": ["অর্থবছর", "অর্থ বছর", "বাংলা সন", "Fiscal Year"],
+    "payment_date": ["পরিশোধের তারিখ", "আদায়ের তারিখ", "Payment Date"],
+    "deed_no": ["দলিল নং", "দলিল নম্বর", "Deed No"],
+    "deed_date": ["দলিলের তারিখ", "রেজিস্ট্রির তারিখ", "Deed Date", "Registration Date"],
+    "deed_seller": ["দাতার নাম", "দাতা", "বিক্রেতার নাম", "Seller", "Donor"],
+    "deed_buyer": ["গ্রহীতার নাম", "গ্রহীতা", "ক্রেতার নাম", "Buyer", "Donee"],
+    "sub_registry": ["সাব-রেজিস্ট্রি অফিস", "সাব রেজিস্ট্রি অফিস", "Sub-Registry Office"],
+    "tin": ["ই-টিআইএন", "টিআইএন নং", "e-TIN", "TIN No", "TIN"],
+    "trade_license_no": ["ট্রেড লাইসেন্স নং", "Trade License No", "Trade Licence No"],
+    "ref_no": ["Ref", "Ref No", "Memo No", "স্মারক নং", "সূত্র নং"],
 }
 _VALUE_TYPES = {"date_of_birth": "date", "date": "date", "nid": "id", "mobile": "phone", "account_no": "number",
                 "loan_amount": "number", "installment": "number", "monthly_income": "number",
                 "interest_rate": "percent", "amount_in_words": "words", "tenure": "text", "loan_purpose": "text",
                 "guarantor": "text", "name": "text", "name_bn": "text", "father": "text", "mother": "text",
-                "spouse": "text", "address": "text", "occupation": "text", "branch": "text"}
+                "spouse": "text", "address": "text", "occupation": "text", "branch": "text",
+                "order_date": "date", "payment_date": "date", "deed_date": "date"}
+_VALUE_TYPES.update({k: "text" for k in (
+    "khatian_no", "old_khatian_no", "new_khatian_no", "mouza", "jl_no", "district", "upazila", "owner_name", "share",
+    "land_area", "dag_no", "land_class", "mutation_case_no", "transfer_basis", "receipt_no", "holding_no",
+    "fiscal_year", "deed_no", "deed_seller", "deed_buyer", "sub_registry", "tin", "trade_license_no", "ref_no")})
 
 
 def _norm_label(s: str) -> str:
@@ -242,9 +276,15 @@ def _known_prefix(text: str) -> Optional[tuple[str, str, float, str]]:
     return None
 
 
+# land-record numbers: without a colon they need a digit after them, so a table header such as
+# "দাগ নং জমির শ্রেণি পরিমাণ" is not read as a dag number
+_NEEDS_DIGIT = {"dag_no", "khatian_no", "old_khatian_no", "new_khatian_no", "jl_no", "mutation_case_no",
+                "receipt_no", "holding_no", "deed_no", "share"}
+
+
 def _plausible(key: str, value: str) -> bool:
     """Without a colon, an ID/phone/number/date label must be followed by digits ("National ID Card" is a title)."""
-    if _VALUE_TYPES.get(key) in ("id", "phone", "number", "date"):
+    if _VALUE_TYPES.get(key) in ("id", "phone", "number", "date") or key in _NEEDS_DIGIT:
         return bool(re.search(r"\d", to_ascii_digits(value)))
     return True
 
