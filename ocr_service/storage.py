@@ -17,7 +17,8 @@ from pathlib import Path
 from .domain.models import DocumentResult
 
 _ID_RE = re.compile(r"^[a-f0-9]{32}$")
-_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
+# Keep letters of any script (Bengali names stay readable); drop control and path/reserved characters.
+_SAFE_NAME_RE = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]+')
 KINDS = ("original", "rendered", "variants", "results", "exports")
 
 
@@ -91,17 +92,24 @@ class Storage:
         name = f"result_v{n:04d}.json"
         self.write_new(result.document_id, "results", name, result.model_dump_json(indent=2).encode())
         tmp = d / "latest.tmp"
-        tmp.write_text(json.dumps({"latest": name}))
+        tmp.write_text(json.dumps({"latest": name}), encoding="utf-8")
         os.replace(tmp, d / "latest.json")
         return self.ref(result.document_id, "results", name)
+
+    def latest_version(self, document_id: str) -> str | None:
+        """Name of the latest result file, or None if there is no result yet."""
+        pointer = self._doc_dir(document_id) / "results" / "latest.json"
+        if not pointer.exists():
+            return None
+        return json.loads(pointer.read_text(encoding="utf-8"))["latest"]
 
     def load_result(self, document_id: str) -> DocumentResult | None:
         d = self._doc_dir(document_id) / "results"
         pointer = d / "latest.json"
         if not pointer.exists():
             return None
-        name = json.loads(pointer.read_text())["latest"]
-        return DocumentResult.model_validate_json(self.path(document_id, "results", name).read_text())
+        name = json.loads(pointer.read_text(encoding="utf-8"))["latest"]
+        return DocumentResult.model_validate_json(self.path(document_id, "results", name).read_bytes())  # UTF-8 JSON
 
     def exists(self, document_id: str) -> bool:
         return self._doc_dir(document_id).exists()

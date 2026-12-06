@@ -30,7 +30,7 @@ def test_fixture_manifest(tmp_path):
         cases = build(tmp_path)
     except OSError:
         pytest.skip("FreeSans font not available")
-    m = json.loads((tmp_path / "manifest.json").read_text())
-    assert len(m["cases"]) == len(cases) == 16
+    m = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    assert len(m["cases"]) == len(cases) == 18
     assert all((tmp_path / c["file"]).exists() for c in m["cases"])
     assert "synthetic" in m["privacy"]

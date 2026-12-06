@@ -52,6 +52,10 @@ class Region {
   final List<String> warnings;
   final List<Candidate> candidates;
 
+  /// A likelier text for this line (the text printed on every NID card, an address spelling), with why.
+  /// Used only when the person presses Use.
+  final String? suggestion, suggestionReason, suggestionSource;
+
   Region({
     required this.id,
     required this.pageIndex,
@@ -70,6 +74,9 @@ class Region {
     required this.handwritingVerified,
     required this.warnings,
     required this.candidates,
+    this.suggestion,
+    this.suggestionReason,
+    this.suggestionSource,
   });
 
   factory Region.fromJson(Map<String, dynamic> j) => Region(
@@ -90,7 +97,20 @@ class Region {
         handwritingVerified: j['handwriting_verified'] == true,
         warnings: (j['warnings'] as List? ?? const []).map((e) => e.toString()).toList(),
         candidates: _list(j['candidates'], Candidate.fromJson),
+        suggestion: (j['suggestion'] as Map?)?['value'] as String?,
+        suggestionReason: (j['suggestion'] as Map?)?['reason'] as String?,
+        suggestionSource: (j['suggestion'] as Map?)?['source'] as String?,
       );
+
+  bool get hasOpenSuggestion => suggestion != null && !humanVerified && suggestion != text;
+
+  /// What kind of suggestion this is, in the person's words.
+  String get suggestionKind => switch (suggestionSource) {
+        'nid_printed_text' => 'Printed on every NID card',
+        'address_words' => 'Address line',
+        'signature_marks' => 'Signature marks removed',
+        _ => 'Suggested text',
+      };
 
   bool get hasText => text != null;
   bool get needsReview =>
@@ -116,6 +136,8 @@ class PageResult {
   final bool hasTextLayer;
   final bool? isBlank;
   final bool hasImage;
+  final bool hasEnhanced;
+  final List<String> enhancement;
   final double? deskewAngle;
   final QualityMetrics? quality;
   final List<Issue> issues;
@@ -127,6 +149,8 @@ class PageResult {
     required this.hasTextLayer,
     required this.isBlank,
     required this.hasImage,
+    this.hasEnhanced = false,
+    this.enhancement = const [],
     required this.deskewAngle,
     required this.quality,
     required this.issues,
@@ -139,6 +163,8 @@ class PageResult {
         hasTextLayer: j['has_text_layer'] == true,
         isBlank: j['is_blank'] as bool?,
         hasImage: j['rendered_ref'] != null,
+        hasEnhanced: j['enhanced_ref'] != null,
+        enhancement: (j['enhancement'] as List? ?? const []).map((e) => e.toString()).toList(),
         deskewAngle: _d(j['deskew_angle_deg']),
         quality: j['quality'] == null ? null : QualityMetrics.fromJson(j['quality'] as Map<String, dynamic>),
         issues: _list(j['issues'], Issue.fromJson),
@@ -155,8 +181,19 @@ class ExtractedField {
   final int pageIndex;
   final Tier tier;
   final List<String> warnings;
+  final String? key;
+  final String? suggestion, suggestionReason;
+  final bool humanVerified;
+
+  /// The text box (region) the value was read from.
+  final String? valueRegionId;
+
+  /// The value as written out: dates in the format chosen in Settings.
+  final String? displayValue;
   ExtractedField(this.id, this.label, this.valueType, this.value, this.normalizedValue, this.valid,
-      this.pageIndex, this.tier, this.warnings);
+      this.pageIndex, this.tier, this.warnings,
+      [this.key, this.suggestion, this.suggestionReason, this.humanVerified = false, this.valueRegionId,
+      this.displayValue]);
   factory ExtractedField.fromJson(Map<String, dynamic> j) => ExtractedField(
         _s(j['id']),
         _s(j['label']),
@@ -167,6 +204,12 @@ class ExtractedField {
         (j['page_index'] as int?) ?? 0,
         tierFrom(j['tier'] as String?),
         (j['warnings'] as List? ?? const []).map((e) => e.toString()).toList(),
+        j['key'] as String?,
+        (j['suggestion'] as Map?)?['value'] as String?,
+        (j['suggestion'] as Map?)?['reason'] as String?,
+        j['human_verified'] == true,
+        j['value_region_id'] as String?,
+        j['display_value'] as String?,
       );
 }
 
@@ -180,9 +223,21 @@ class DocumentResult {
   final List<ExtractedField> fields;
   final int corrections;
 
+  /// The uploaded name, once the person accepted a new one.
+  final String? renamedFrom;
+
+  /// Version of the analyzer that read it (null for versions before 0.1.17).
+  final String? readBy;
+
+  /// True when the suggestions were brought up to date on opening (the text itself was not read again).
+  final bool fieldsRefreshed;
+
   DocumentResult({
     required this.documentId,
     required this.filename,
+    this.renamedFrom,
+    this.readBy,
+    this.fieldsRefreshed = false,
     required this.mediaType,
     required this.status,
     required this.pageCount,
@@ -198,6 +253,9 @@ class DocumentResult {
   factory DocumentResult.fromJson(Map<String, dynamic> j) => DocumentResult(
         documentId: _s(j['document_id']),
         filename: _s(j['filename']),
+        renamedFrom: j['renamed_from'] as String?,
+        readBy: (j['metadata'] as Map?)?['analyzer_version']?.toString(),
+        fieldsRefreshed: (j['metadata'] as Map?)?['fields_refreshed'] == true,
         mediaType: _s(j['media_type']),
         status: _s(j['status']),
         pageCount: (j['page_count'] as int?) ?? 0,
@@ -212,6 +270,17 @@ class DocumentResult {
 
   bool get isWord => mediaType.endsWith('wordprocessingml.document');
   List<Region> get allRegions => [for (final p in pages) ...p.regions];
+
+  /// Fields with a suggested correction that a person has not decided on yet.
+  /// A field's suggestion already in its line's suggestion (the NID issue date) is not shown twice.
+  List<ExtractedField> get openSuggestions {
+    final lines = {for (final r in openLineSuggestions) r.id: asciiDigits(r.suggestion!)};
+    return fields.where((f) => f.suggestion != null && !f.humanVerified && f.suggestion != f.value &&
+        !(lines[f.valueRegionId]?.contains(asciiDigits(f.suggestion!)) ?? false)).toList();
+  }
+
+  /// Lines with a suggested text (printed card text, address spelling) that a person has not decided on yet.
+  List<Region> get openLineSuggestions => allRegions.where((r) => r.hasOpenSuggestion).toList();
 }
 
 class Job {
@@ -244,3 +313,18 @@ class ProviderInfo {
         j['supports_handwriting'] == true,
       );
 }
+
+
+/// A file name suggested from the document's type and key topic.
+class NameSuggestion {
+  final String name, kind, strength;
+  final List<String> why;
+  const NameSuggestion(this.name, this.kind, this.strength, this.why);
+  factory NameSuggestion.fromJson(Map<String, dynamic> j) => NameSuggestion(
+      j['name'].toString(), (j['kind'] ?? '').toString(), (j['strength'] ?? '').toString(),
+      (j['why'] as List? ?? const []).map((e) => e.toString()).toList());
+}
+
+/// Bengali digits as 0-9, to compare dates read in either script.
+String asciiDigits(String s) =>
+    s.replaceAllMapped(RegExp('[০-৯]'), (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0x09E6 + 0x30));

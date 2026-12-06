@@ -15,6 +15,7 @@ from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
+from ..text.bijoy import bijoy_to_unicode, is_bijoy_font
 from ..domain.models import (
     ConfidenceTier,
     Issue,
@@ -51,6 +52,34 @@ def _region(rid: str, text: str | None, kind: str, rtype: RegionType = RegionTyp
     )
 
 
+def _run_font(run, para_font: str | None, default_font: str | None) -> str | None:
+    name = run.font.name
+    if name is None:
+        rpr = run._element.rPr
+        fonts = rpr.rFonts if rpr is not None else None
+        if fonts is not None:
+            name = fonts.get(qn("w:ascii")) or fonts.get(qn("w:hAnsi"))
+    if name is None and run.style is not None and run.style.font is not None:
+        name = run.style.font.name
+    return name or para_font or default_font
+
+
+def _para_text(p: Paragraph, default_font: str | None, stats: dict) -> str:
+    """Paragraph text, with runs in a SutonnyMJ/Bijoy font converted to Unicode Bengali."""
+    para_font = p.style.font.name if p.style is not None and p.style.font is not None else None
+    parts: list[tuple[bool, str]] = []
+    for run in p.runs:
+        mj = is_bijoy_font(_run_font(run, para_font, default_font))
+        if parts and parts[-1][0] == mj:
+            parts[-1] = (mj, parts[-1][1] + run.text)
+        else:
+            parts.append((mj, run.text))
+    if not any(mj for mj, _ in parts):
+        return p.text
+    stats["bijoy_runs"] = stats.get("bijoy_runs", 0) + sum(1 for mj, t in parts if mj and t.strip())
+    return "".join(bijoy_to_unicode(t) if mj else t for mj, t in parts)
+
+
 def extract_docx(data: bytes, id_prefix: str) -> tuple[list[Region], list[Issue], dict]:
     try:
         d = docx.Document(io.BytesIO(data))
@@ -59,6 +88,11 @@ def extract_docx(data: bytes, id_prefix: str) -> tuple[list[Region], list[Issue]
 
     regions: list[Region] = []
     issues: list[Issue] = []
+    stats: dict = {}
+    try:
+        default_font = d.styles["Normal"].font.name
+    except KeyError:
+        default_font = None
 
     def nid() -> str:
         return f"{id_prefix}-d{len(regions):04d}"
@@ -68,7 +102,7 @@ def extract_docx(data: bytes, id_prefix: str) -> tuple[list[Region], list[Issue]
             try:
                 if part.is_linked_to_previous and sec_i > 0:
                     continue
-                text = "\n".join(p.text for p in part.paragraphs).strip()
+                text = "\n".join(_para_text(p, default_font, stats) for p in part.paragraphs).strip()
             except Exception:
                 text = ""
             if text:
@@ -76,7 +110,7 @@ def extract_docx(data: bytes, id_prefix: str) -> tuple[list[Region], list[Issue]
 
     for block in _iter_block_items(d):
         if isinstance(block, Paragraph):
-            text = block.text.strip()
+            text = _para_text(block, default_font, stats).strip()
             if not text:
                 continue
             style = (block.style.name if block.style is not None else "") or ""
@@ -85,7 +119,8 @@ def extract_docx(data: bytes, id_prefix: str) -> tuple[list[Region], list[Issue]
         else:
             rows: list[list[str | None]] = []
             for row in block.rows:
-                rows.append([(c.text.strip() or None) for c in row.cells])
+                rows.append([("\n".join(_para_text(p, default_font, stats) for p in c.paragraphs).strip() or None)
+                             for c in row.cells])
             n_cols = max((len(r) for r in rows), default=0)
             flat = "\n".join("\t".join(c or "" for c in r) for r in rows)
             regions.append(
@@ -98,5 +133,10 @@ def extract_docx(data: bytes, id_prefix: str) -> tuple[list[Region], list[Issue]
         issues.append(Issue(code="embedded_images", severity=Severity.INFO,
                             message=f"{n_images} embedded picture(s); text inside pictures is not extracted without OCR.",
                             page_index=0, details={"count": n_images}))
-    meta = {"sections": len(d.sections), "embedded_images": n_images}
+    if stats.get("bijoy_runs"):
+        issues.append(Issue(code="bijoy_converted", severity=Severity.INFO,
+                            message="Text typed in SutonnyMJ (Bijoy) was converted to Unicode Bengali so it can be "
+                                    "read, searched and copied. The original file is unchanged.",
+                            page_index=0, details={"runs": stats["bijoy_runs"]}))
+    meta = {"sections": len(d.sections), "embedded_images": n_images, "bijoy_runs": stats.get("bijoy_runs", 0)}
     return regions, issues, meta

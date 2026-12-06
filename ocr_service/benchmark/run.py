@@ -65,9 +65,15 @@ def run_case(pipe: Pipeline, storage: Storage, case: Case, folder: Path, provide
         "output": lines,
     }
     if case.fields:
-        got = {f.label: f.value for f in res.fields}
+        got = {" ".join(f.label.split()): " ".join((f.value or "").split()) for f in res.fields}
         row["fields_expected"] = len(case.fields)
         row["fields_correct"] = sum(got.get(k) == v for k, v in case.fields.items())
+        row["fields_found"] = got
+        # what a person gets by pressing "Use this spelling" on every suggestion
+        sug = {" ".join(f.label.split()): " ".join((f.suggestion.value if f.suggestion else f.value or "").split())
+               for f in res.fields}
+        row["fields_correct_with_suggestions"] = sum(sug.get(k) == v for k, v in case.fields.items())
+        row["suggestions"] = sum(1 for f in res.fields if f.suggestion)
     storage.delete(doc.document_id)
     return row
 
@@ -105,10 +111,14 @@ def main(argv: list[str] | None = None) -> dict:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="bench_out")
     ap.add_argument("--providers", default="easyocr_local")
+    ap.add_argument("--cases", default="", help="comma-separated case ids to run (default: all)")
     args = ap.parse_args(argv)
     out = Path(args.out)
     fixtures = out / "fixtures"
     cases = build(fixtures)
+    if args.cases:
+        wanted = set(args.cases.split(","))
+        cases = [c for c in cases if c.case_id in wanted]
     settings = Settings(data_dir=out / "data", max_file_bytes=50 << 20, max_pages=50, max_pixels=80_000_000,
                         render_dpi=200)
     storage = Storage(settings.data_dir)
@@ -121,8 +131,8 @@ def main(argv: list[str] | None = None) -> dict:
             "machine": f"{platform.system()} {platform.machine()}, CPU only",
             "cost_per_page": {p: COST_PER_PAGE.get(p, "unknown") for p in providers}}
     (out / "results.json").write_text(json.dumps({"meta": meta, "summary": summary, "rows": rows},
-                                                 ensure_ascii=False, indent=2))
-    (out / "results.md").write_text(to_markdown(meta, rows, summary))
+                                                 ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "results.md").write_text(to_markdown(meta, rows, summary), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return summary
 

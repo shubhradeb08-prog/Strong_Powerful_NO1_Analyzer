@@ -19,7 +19,7 @@ import re
 import threading
 import time
 import unicodedata
-from typing import Optional
+from typing import Callable, Optional
 
 import cv2
 import numpy as np
@@ -38,6 +38,8 @@ from ..domain.models import (
     UncertaintyKind,
     utcnow,
 )
+from ..preprocessing.line_reread import reread_lines
+from ..preprocessing.ocr_passes import PRIMARY, STRONG, is_weak, merge_passes, prepare
 from .base import AnalyzeOptions, ProviderError
 from .registry import UploadDecision
 
@@ -91,8 +93,13 @@ def _timing(result: DocumentResult, stage: str, engine: str, t0: float, start) -
 
 
 def run_recognition(result: DocumentResult, page_images: dict[int, np.ndarray], decision: UploadDecision,
-                    cancel: threading.Event) -> list[int]:
-    """Run routing on all pages. Returns indices of pages where recognition failed."""
+                    cancel: threading.Event, auto_enhance: bool = True,
+                    save_image: Optional[Callable[[int, str, np.ndarray], Optional[str]]] = None) -> list[int]:
+    """Run routing on all pages. Returns indices of pages where recognition failed.
+
+    With auto_enhance, each page is read from a cleaned-up copy; pages that still
+    read poorly get a second, stronger clean-up pass and every line keeps the more
+    confident reading. save_image(page_index, name, image) stores the cleaned copy."""
     failed: list[int] = []
     pages = [p for p in result.pages if p.index in page_images and not p.has_text_layer and not p.is_blank]
     local = decision.local_providers[0] if decision.local_providers else None
@@ -101,27 +108,65 @@ def run_recognition(result: DocumentResult, page_images: dict[int, np.ndarray], 
         for page in pages:
             if cancel.is_set():
                 raise Cancelled()
-            img, variant = _prepare_for_ocr(page_images[page.index])
-            t0, start = time.perf_counter(), utcnow()
+            src = page_images[page.index]
+            passes = [PRIMARY, STRONG] if auto_enhance else [None]
+            regions: list = []
             try:
-                res = local.analyze_page_image(img, page.index, f"p{page.index}",
-                                               AnalyzeOptions(variant_id=variant))
+                for n, ps in enumerate(passes):
+                    if n > 0 and not is_weak(regions):
+                        break
+                    if cancel.is_set():
+                        raise Cancelled()
+                    if ps is None:
+                        img, variant = _prepare_for_ocr(src)
+                    else:
+                        img, variant = prepare(src, ps), ps.name
+                    t0, start = time.perf_counter(), utcnow()
+                    try:
+                        res = local.analyze_page_image(img, page.index, f"p{page.index}" + (f"-{n}" if n else ""),
+                                                       AnalyzeOptions(variant_id=variant))
+                    finally:
+                        _timing(result, f"recognition:{variant}", local.provider_id, t0, start)
+                    regions = res.regions if n == 0 else merge_passes(regions, res.regions)
+                    if ps is not None:
+                        page.enhancement.append(f"Read pass {n + 1}: " + ", ".join(ps.steps))
+                        if n == 0:
+                            first_img = img
+                            if save_image is not None:
+                                page.enhanced_ref = save_image(page.index, ps.name, img)
+                if auto_enhance and regions and hasattr(local, "recognize_line") \
+                        and os.environ.get("ANALYZER_LINE_REREAD", "1") != "0":
+                    t0, start = time.perf_counter(), utcnow()
+                    improved = 0
+                    try:
+                        from . import tesseract_lines
+
+                        second = tesseract_lines.read_line if tesseract_lines.available() else None
+                        regions, improved = reread_lines(regions, first_img, local.recognize_line,
+                                                         local.has_latin_reader(), cancel.is_set, second)
+                    except ProviderError:
+                        pass  # the page reading stands; re-reading is only an improvement
+                    finally:
+                        _timing(result, "recognition:line_reread", local.provider_id, t0, start)
+                    if improved:
+                        page.enhancement.append(f"{improved} weak or split line(s) read again from several edited "
+                                                "copies (noise removed, contrast, levels, sharpened, darker)")
             except ProviderError as e:
                 failed.append(page.index)
                 page.issues.append(Issue(code=f"ocr_{e.code}", severity=Severity.ERROR, page_index=page.index,
                                          message=f"Text recognition failed on this page: {e.message}"))
                 continue
-            finally:
-                _timing(result, "recognition", local.provider_id, t0, start)
+            for i, r in enumerate(regions):
+                r.id = f"p{page.index}-o{i:04d}"
             # OCR lines replace layout-only boxes; embedded-image regions stay.
-            page.regions = [r for r in page.regions if r.source != RegionSource.LOCAL_LAYOUT] + res.regions
-            for r in res.regions:
+            page.regions = [r for r in page.regions if r.source != RegionSource.LOCAL_LAYOUT] + regions
+            for r in regions:
                 if r.tier in (ConfidenceTier.HIGH, ConfidenceTier.MEDIUM):
                     reason = semantically_unusual(r.text)
                     if reason:
                         r.uncertainty = UncertaintyKind.SEMANTICALLY_UNUSUAL
                         r.warnings.append(f"Unusual content: {reason}.")
-            if not res.regions:
+            if not regions:
                 page.issues.append(Issue(code="no_text_found", severity=Severity.INFO, page_index=page.index,
                                          message="The OCR engine found no text on this page."))
             if local.provider_id not in result.providers_used:

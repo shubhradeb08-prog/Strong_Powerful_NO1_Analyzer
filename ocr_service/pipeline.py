@@ -23,26 +23,33 @@ from .domain.confidence import rank_for_review
 from .domain.models import (
     ConfidenceTier,
     DocumentResult,
+    ExtractedField,
     Issue,
     JobStatus,
     Page,
     ProcessingOptions,
+    RegionSource,
+    RegionType,
     Severity,
     StageTiming,
     utcnow,
 )
 from .domain.reading_order import assign_reading_order
 from .forms.fields import detect_checkboxes, extract_fields, label_checkboxes
+from .forms.nid import refine as refine_nid
 from .pdf.reader import PdfError, has_meaningful_text, open_pdf, render_page, text_regions
 from .preprocessing.deskew import estimate_skew
 from .preprocessing.detect import detect_blocks, page_issues
 from .preprocessing.loader import ImageLoadError, LoadedImage, load_images
 from .preprocessing.quality import compute_quality
+from .preprocessing.auto_enhance import Adjustments, apply_adjustments
 from .preprocessing.variants import plan_variants, run_plan
 from .providers.registry import ProviderRegistry, check_upload_consent
 from .providers.routing import Cancelled, run_recognition
 from .storage import Storage
+from .text.bengali import tidy as tidy_bengali
 from .validation import Detected
+from .version import FIELDS_VERSION, VERSION
 
 STAGES = [
     ("register", 2),
@@ -114,6 +121,8 @@ class Pipeline:
 
             with self._stage(result, "metadata", progress, cancel):
                 result.metadata["kind"] = detected.kind
+                result.metadata["analyzer_version"] = VERSION
+                result.metadata["fields_version"] = FIELDS_VERSION
 
             with self._stage(result, "render", progress, cancel):
                 if detected.kind == "pdf":
@@ -158,7 +167,21 @@ class Pipeline:
                 needs_ocr = [p.index for p in result.pages if not p.has_text_layer and not p.is_blank
                              and p.index in page_images]
                 if needs_ocr and (decision.local_providers or decision.allowed):
-                    recognition_failed = run_recognition(result, page_images, decision, cancel)
+                    if options.adjustments:
+                        adj = Adjustments.from_dict(options.adjustments)
+                        if not adj.is_neutral():
+                            for idx in needs_ocr:
+                                page_images[idx] = apply_adjustments(page_images[idx], adj)
+                                result.pages[idx].enhancement.append("Your adjustments: " + ", ".join(adj.describe()))
+
+                    def save_enhanced(idx: int, name: str, img: np.ndarray) -> Optional[str]:
+                        try:
+                            return self._save_png(doc_id, "variants", f"page_{idx:04d}_{name}.png", img)
+                        except Exception:
+                            return None
+
+                    recognition_failed = run_recognition(result, page_images, decision, cancel,
+                                                         auto_enhance=options.auto_enhance, save_image=save_enhanced)
                 elif needs_ocr:
                     result.warnings.append(Issue(
                         code="text_not_recognised", severity=Severity.INFO,
@@ -168,6 +191,17 @@ class Pipeline:
 
             with self._stage(result, "merge", progress, cancel):
                 for page in result.pages:
+                    for r in page.regions:
+                        if r.source != RegionSource.PROVIDER:
+                            continue  # typed text (Word, PDF text layer) is kept exactly
+                        if r.text and not r.human_verified:
+                            fixed = tidy_bengali(r.text)
+                            if fixed != r.text:
+                                r.warnings.append("Removed letter marks that cannot stand there "
+                                                  "(they showed as broken letters).")
+                                r.text = fixed
+                        for c in r.candidates:
+                            c.text = tidy_bengali(c.text)
                     page.regions = assign_reading_order(page.regions)
 
             with self._stage(result, "review_ranking", progress, cancel):
@@ -183,13 +217,16 @@ class Pipeline:
                             if page.index in page_images and not page.is_blank:
                                 boxes = detect_checkboxes(page_images[page.index], page.index)
                                 page.regions.extend(boxes)
-                            result.fields.extend(extract_fields(page))
+                            page_fields = extract_fields(page)
+                            page_fields += refine_nid(page, page_fields)
+                            result.fields.extend(page_fields)
                             result.fields.extend(label_checkboxes(page, boxes))
                             page.regions = assign_reading_order(page.regions)
                         except Exception as e:
                             page.issues.append(Issue(code="fields_failed", severity=Severity.WARNING,
                                                      message="Form field extraction failed on this page.",
                                                      page_index=page.index, details={"error": type(e).__name__}))
+                    restore_kept_fields(result)
                     rank_for_review(result.all_regions())
 
             failed_pages = [p for p in result.pages if p.status == JobStatus.FAILED] + recognition_failed
@@ -297,3 +334,45 @@ class Pipeline:
             if vi.image is not None:
                 vi.meta.image_ref = self._save_png(doc_id, "variants", f"{vid}_{plan.purpose}.png", vi.image)
             page.variants.append(vi.meta)
+
+
+def refresh_fields(result: DocumentResult) -> bool:
+    """Finds the form fields and suggestions again with this version's rules, from the text already read.
+
+    Used when a document read by an older version is opened, so it gets the newer suggestions without being
+    read again. Fields a person has set are kept as they are. Returns True when the fields were refreshed."""
+    if result.metadata.get("fields_version") == FIELDS_VERSION or result.metadata.get("kind") == "docx":
+        return False
+    if result.status not in (JobStatus.COMPLETED, JobStatus.PARTIAL) or not result.pages:
+        return False
+    kept = {f.id: f for f in result.fields if f.human_verified}
+    fresh: list = []
+    for page in result.pages:
+        if page.is_blank:
+            continue
+        boxes = [r for r in page.regions if r.type == RegionType.CHECKBOX]
+        page_fields = extract_fields(page)
+        page_fields += refine_nid(page, page_fields)
+        fresh += page_fields + label_checkboxes(page, boxes)
+    ids = {f.id for f in fresh}
+    result.fields = [kept.get(f.id, f) for f in fresh] + [f for i, f in kept.items() if i not in ids]
+    rank_for_review(result.all_regions())
+    result.metadata["fields_version"] = FIELDS_VERSION
+    result.metadata["fields_refreshed"] = True
+    return True
+
+
+def restore_kept_fields(result: DocumentResult) -> None:
+    """After reading again: puts back the values the person had set, on the field with the same key."""
+    from .forms.apply import apply_field_value
+
+    for k in result.metadata.pop("keep_fields", None) or []:
+        f = next((x for x in result.fields if x.key == k["key"] and x.page_index == k.get("page_index", 0)), None) \
+            or next((x for x in result.fields if x.key == k["key"]), None)
+        if f is None:
+            f = ExtractedField(id=f"kept-{k['key']}", page_index=k.get("page_index", 0), label=k.get("label") or k["key"],
+                               key=k["key"])
+            result.fields.append(f)
+        if f.value != k["value"] or not f.human_verified:
+            apply_field_value(result, f, k["value"], note=f"Field {f.label}, kept from before reading again")
+        f.warnings.append("Kept from before reading again (set by you).")

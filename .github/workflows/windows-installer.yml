@@ -1,0 +1,166 @@
+name: windows-installer
+# Builds DocAnalyzer-Setup.exe: the Flutter app, the packaged analysis service
+# (no Python needed), the EasyOCR Bengali + English models and Tesseract's 'best' Bengali
+# model (second reader of weak lines), in one installer.
+on:
+  push:
+    branches: [main, windows-installer]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # to publish the installer as a GitHub Release
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      APP_VERSION: 0.1.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the service and its OCR engine (CPU build of PyTorch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r ocr_service/requirements.txt -r ocr_service/requirements-ocr.txt pyinstaller==6.22.3
+
+      - name: Restore OCR models
+        id: models
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: easyocr-bn-en-1.7.2
+
+      - name: Download OCR models (Bengali + English)
+        if: steps.models.outputs.cache-hit != 'true'
+        run: python packaging/download_models.py models
+
+      - name: Install Tesseract (second reader of weak Bengali lines)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:ProgramFiles\Tesseract-OCR\tesseract.exe")) { choco install tesseract -y --no-progress }
+          & "$env:ProgramFiles\Tesseract-OCR\tesseract.exe" --version
+
+      - name: Restore Tesseract 'best' models
+        id: tessbest
+        uses: actions/cache@v4
+        with:
+          path: tessbest
+          key: tessdata-best-ben-eng-4.1.0
+
+      - name: Download Tesseract 'best' Bengali and English models
+        if: steps.tessbest.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force tessbest | Out-Null
+          foreach ($m in 'ben','eng') {
+            Invoke-WebRequest "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/4.1.0/$m.traineddata" -OutFile "tessbest\$m.traineddata"
+          }
+          Get-ChildItem tessbest | Format-Table Name, Length
+
+      - name: Stamp the release number into the service
+        shell: pwsh
+        run: |
+          (Get-Content ocr_service/version.py) -replace 'VERSION = "dev"', "VERSION = `"$env:APP_VERSION`"" | Set-Content -Encoding utf8 ocr_service/version.py
+          Select-String -Path ocr_service/version.py -Pattern '^VERSION'
+
+      - name: Package the analysis service
+        run: python packaging/build_service.py --models models --tesseract "C:\Program Files\Tesseract-OCR" --tessdata tessbest
+
+      - name: Check the packaged service starts and OCR is ready
+        run: python packaging/smoke_test_service.py dist\doc_analyzer_service\doc_analyzer_service.exe --expect-tesseract
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+
+      - name: Build the Windows app
+        run: |
+          flutter pub get
+          flutter build windows --release --build-name=${{ env.APP_VERSION }} --dart-define=APP_VERSION=${{ env.APP_VERSION }}
+
+      - name: Put the app and the service together
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force stage | Out-Null
+          Copy-Item -Recurse -Force build\windows\x64\runner\Release\* stage\
+          Copy-Item -Recurse -Force dist\doc_analyzer_service stage\service
+          # The app needs the Microsoft C++ runtime; ship it next to the app so it runs on any PC.
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            Copy-Item -Force "$env:WINDIR\System32\$dll" stage\
+          }
+          Get-ChildItem stage | Format-Table Name, Length
+          "Staged size (MB): " + [math]::Round(((Get-ChildItem stage -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 0)
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+            $env:PATH += ";${env:ProgramFiles(x86)}\Inno Setup 6"
+          }
+          iscc /DAppVersion=${{ env.APP_VERSION }} /DSourceDir=..\stage installer\DocAnalyzer.iss
+          Get-Item dist\DocAnalyzer-Setup.exe | Format-Table Name, Length
+
+      - name: Install and open the app like a user would
+        shell: pwsh
+        run: |
+          Start-Process dist\DocAnalyzer-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\DocAnalyzer\doc_analyzer.exe"
+          if (-not (Test-Path $app)) { throw "app not installed at $app" }
+          $p = Start-Process $app -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 150; $i++) {
+            try { if ((Invoke-RestMethod http://127.0.0.1:8765/health -TimeoutSec 3).status -eq 'ok') { $ok = $true; break } } catch {}
+            Start-Sleep 2
+          }
+          if (-not $ok) {
+            Get-Content "$env:LOCALAPPDATA\DocAnalyzer\logs\service.log" -Tail 60 -ErrorAction SilentlyContinue
+            throw "the app did not start its analysis service"
+          }
+          "Service started by the app after about $($i * 2) s"
+          (Invoke-RestMethod http://127.0.0.1:8765/providers).providers | Format-Table provider_id, configured, message
+          $h = Invoke-RestMethod http://127.0.0.1:8765/health
+          if (-not $h.bengali_second_reader) { throw "the installed app does not find the bundled Tesseract Bengali reader" }
+          "Bengali second reader (Tesseract) ready"
+          # Closing the app must also stop the service (it watches the app's process).
+          Stop-Process -Id $p.Id -Force
+          $gone = $false
+          for ($i = 0; $i -lt 20; $i++) {
+            if (-not (Get-Process doc_analyzer_service -ErrorAction SilentlyContinue)) { $gone = $true; break }
+            Start-Sleep 2
+          }
+          if (-not $gone) { throw "the service kept running after the app closed" }
+          "Service stopped after the app closed"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DocAnalyzer-Setup-${{ env.APP_VERSION }}
+          path: dist/DocAnalyzer-Setup.exe
+          retention-days: 30
+          compression-level: 0
+
+      - name: Publish the installer as a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}
+          name: Document Analyzer ${{ env.APP_VERSION }} (Windows)
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          files: dist/DocAnalyzer-Setup.exe
+          body: |
+            One-click Windows installer. Download **DocAnalyzer-Setup.exe** below and double-click it.
+            It installs the app, the reading service and the Bengali + English reading models (EasyOCR, plus Tesseract's Bengali model as a second reader).
+            No Python, Flutter or administrator rights needed. Documents stay on your PC.
+            Built from ${{ github.ref_name }} at ${{ github.sha }}.
