@@ -103,3 +103,38 @@ def wait_job(client, job_id: str, timeout: float = 60.0) -> dict:
             return j
         time.sleep(0.1)
     raise AssertionError("job did not finish")
+
+
+def loan_form(skew_deg: float = 1.5) -> np.ndarray:
+    """Synthetic bilingual loan form with 3 checkboxes (one ticked). Not a real document."""
+    from PIL import ImageDraw, ImageFont
+
+    from ocr_service.preprocessing.deskew import rotate
+
+    font_path = "/usr/share/fonts/truetype/freefont/FreeSans.ttf"
+    try:
+        big, f = ImageFont.truetype(font_path, 46), ImageFont.truetype(font_path, 34)
+    except OSError:
+        pytest.skip("FreeSans font not available")
+    img = Image.new("RGB", (1240, 1754), "white")
+    d = ImageDraw.Draw(img)
+    d.text((100, 90), "LOAN APPLICATION FORM", font=big, fill="black")
+    d.text((100, 170), "ঋণ আবেদন ফরম", font=big, fill="black")
+    y = 300
+    for k, v in [("Applicant Name:", "Rahim Uddin"), ("Loan Amount:", "125000"), ("Date:", "25/12/2026"),
+                 ("Mobile:", "01711000000"), ("Branch:", "Mymensingh")]:
+        d.text((100, y), k, font=f, fill="black")
+        d.text((520, y), v, font=f, fill="black")
+        y += 80
+    d.text((100, y + 20), "Purpose of loan", font=f, fill="black")
+    y += 100
+    for lab, chk in [("Business", True), ("Agriculture", False), ("Education", False)]:
+        d.rectangle((100, y, 136, y + 36), outline="black", width=3)
+        if chk:
+            d.line((106, y + 6, 130, y + 30), fill="black", width=4)
+            d.line((130, y + 6, 106, y + 30), fill="black", width=4)
+        d.text((160, y - 2), lab, font=f, fill="black")
+        y += 70
+    d.text((100, y + 40), "আমার সোনার বাংলা আমি তোমায় ভালোবাসি", font=f, fill="black")
+    arr = np.asarray(img)[:, :, ::-1].copy()
+    return rotate(arr, skew_deg) if skew_deg else arr

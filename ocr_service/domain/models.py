@@ -9,9 +9,9 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator, computed_field
 
-SCHEMA_VERSION = "0.1.0"
+SCHEMA_VERSION = "0.2.0"
 
 UNREADABLE = "[UNREADABLE]"
 
@@ -158,6 +158,8 @@ class Region(BaseModel):
     human_verified: bool = False  # set when a person corrected or confirmed the text
     review_rank: Optional[int] = None
     warnings: list[str] = Field(default_factory=list)
+    # a likelier text for this line (printed card text, address spelling); used only when a person accepts it
+    suggestion: Optional["FieldSuggestion"] = None
     block_kind: Optional[str] = None  # heading, paragraph, header, footer, cell...
     table: Optional["TableData"] = None
 
@@ -221,6 +223,8 @@ class Page(BaseModel):
     rotation_deg: int = 0  # rotation applied from EXIF / PDF metadata
     orientation_tier: ConfidenceTier = ConfidenceTier.UNKNOWN
     deskew_angle_deg: Optional[float] = None
+    enhanced_ref: Optional[str] = None  # cleaned-up image the text was read from (same coordinates)
+    enhancement: list[str] = Field(default_factory=list)  # clean-up steps applied before reading
     has_text_layer: bool = False
     is_blank: Optional[bool] = None
     quality: Optional[QualityMetrics] = None
@@ -228,6 +232,51 @@ class Page(BaseModel):
     regions: list[Region] = Field(default_factory=list)
     variants: list[Variant] = Field(default_factory=list)
     status: JobStatus = JobStatus.QUEUED
+
+
+class FieldValueType(str, Enum):
+    TEXT = "text"
+    NUMBER = "number"
+    DATE = "date"
+    CHECKBOX = "checkbox"
+
+
+class FieldSuggestion(BaseModel):
+    """A spelling the app thinks is likelier, with why. Applied only when a person accepts it."""
+
+    value: str
+    reason: str
+    source: str  # "english_name" | "other_reading" | "name_list"
+
+
+class ExtractedField(BaseModel):
+    """A label -> value pair found on a form. Never inferred without a source region."""
+
+    id: str
+    page_index: int
+    label: str
+    key: Optional[str] = None  # standard name when the label is a known one, e.g. "date_of_birth"
+    value: Optional[str] = None  # exactly as read; None when no value was found
+    value_type: FieldValueType = FieldValueType.TEXT
+    normalized_value: Optional[str] = None  # e.g. Bengali digits -> ASCII, ISO date
+    valid: Optional[bool] = None  # None = not validated
+    label_region_id: Optional[str] = None
+    value_region_id: Optional[str] = None
+    bbox: Optional[BBox] = None
+    tier: ConfidenceTier = ConfidenceTier.UNKNOWN
+    warnings: list[str] = Field(default_factory=list)
+    suggestion: Optional[FieldSuggestion] = None
+    human_verified: bool = False
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def display_value(self) -> Optional[str]:
+        """The value as the app writes it out: dates in the format chosen in Settings, else the value."""
+        if self.value_type == FieldValueType.DATE and self.valid and self.normalized_value:
+            from ..dates import fmt
+
+            return fmt(self.normalized_value)
+        return self.value
 
 
 class Correction(BaseModel):
@@ -250,6 +299,7 @@ class DocumentResult(BaseModel):
     schema_version: str = SCHEMA_VERSION
     document_id: str
     filename: str
+    renamed_from: Optional[str] = None  # the uploaded name, once the person accepted a new name
     media_type: str
     size_bytes: int
     sha256: str
@@ -263,6 +313,7 @@ class DocumentResult(BaseModel):
     errors: list[Issue] = Field(default_factory=list)
     timings: list[StageTiming] = Field(default_factory=list)
     corrections: list[Correction] = Field(default_factory=list)
+    fields: list[ExtractedField] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime = Field(default_factory=utcnow)
     completed_at: Optional[datetime] = None
@@ -273,8 +324,11 @@ class DocumentResult(BaseModel):
 
 class ProcessingOptions(BaseModel):
     render_dpi: int = Field(default=200, ge=72, le=600)
+    auto_enhance: bool = True  # clean up scans and photos before reading (several passes on weak pages)
+    adjustments: Optional[dict[str, Any]] = None  # the user's own image settings (Adjust panel)
     generate_variants: bool = True
     detect_layout: bool = True
+    extract_fields: bool = True
     # Explicit opt-in. No document leaves the machine unless this is true
     # AND a provider is selected AND that provider is configured.
     allow_cloud_upload: bool = False

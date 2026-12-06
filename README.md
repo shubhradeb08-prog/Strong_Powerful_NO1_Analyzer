@@ -6,11 +6,19 @@ locates content regions, extracts text with coordinates and confidence, and
 ranks uncertain regions for human review. It never presents unrecognised or
 uncertain text as fact.
 
-**Status: Stages 1 to 5 of 11 (processing service with text recognition).**
+**Windows users: download `DocAnalyzer-Setup.exe` from the [latest release](../../releases/latest) and double-click it.** It installs the app, the reading service and the Bengali + English models in one go. Details and the developer setup: [docs/WINDOWS_SETUP.md](docs/WINDOWS_SETUP.md).
+
+The installer is built by `.github/workflows/windows-installer.yml` (PyInstaller for the service via `packaging/build_service.py`, Inno Setup via `installer/DocAnalyzer.iss`). The installed app starts the service itself and stops it on exit.
+
+![Review screen](docs/screenshots/app_review.png)
+
+**Status: Stages 1 to 6 and 10 of 11.** Service with text recognition, the
+Flutter app (Windows first, Android-ready), exports, form fields and the
+benchmark harness. Windows packaging (MSIX) and Android camera capture need
+a real Windows PC / phone and come next.
 Text is read on your computer with EasyOCR (Bengali + English, free, no
 account). Optionally, unclear regions can be sent to Google Gemini for a
-second opinion, only when you approve it for that document. The Flutter app
-arrives in Stage 6.
+second opinion, only when you approve it for that document. 
 
 ## What works today (all local, nothing is uploaded)
 
@@ -45,7 +53,10 @@ Open http://127.0.0.1:8765/docs for the interactive API.
 | GET | `/documents/{id}/result` | Full provider-neutral JSON result |
 | GET | `/documents/{id}/review` | Regions ranked for human review |
 | POST | `/documents/{id}/corrections` | Correct a region; saved as a new result version |
-| GET | `/documents/{id}/export/{txt,json,csv}` | Exports (DOCX and searchable PDF in Stage 6) |
+| GET | `/documents` | List stored documents (no text) |
+| GET | `/documents/{id}/export/{txt,json,csv,docx,pdf}` | Exports; `pdf` is a searchable PDF |
+| GET | `/documents/{id}/pages/{n}/image` | Rendered page image |
+| POST | `/documents/{id}/reprocess` | Re-extract from the stored original (history kept) |
 | POST | `/documents/{id}/cleanup` | Remove rendered pages and variants |
 | DELETE | `/documents/{id}` | Delete everything for a document |
 | DELETE | `/documents?confirm=true` | Delete all stored documents |
@@ -82,10 +93,33 @@ at most `CLOUD_MAX_REGIONS_PER_DOC` per document. On the free tier, Google
 may use what you send to improve its products, so do not send confidential
 documents.
 
+## The app (Flutter)
+
+`lib/` holds the app: `models/`, `services/` (HTTP client for the service),
+`providers/` (app state), `screens/`, `widgets/`, `exports/`, `utils/`.
+It never calls a cloud provider itself; it only talks to the local service.
+
+```bash
+flutter pub get
+flutter run -d windows        # or: flutter build windows --release
+```
+
+## Benchmark
+
+```bash
+python -m ocr_service.benchmark.run --out bench_out
+```
+
+Generates synthetic pages with known text (clean, blur, noise, skew, low
+resolution, shadow, JPEG; English and Bengali; a blank page; a form) and
+reports CER, WER, reading order, field accuracy, invented text on blank pages,
+and time per page. Latest results: [docs/benchmark-results.md](docs/benchmark-results.md).
+
 ## Tests
 
 ```bash
-python -m pytest
+python -m pytest      # service
+flutter test          # app
 ```
 
 Tests use only synthetic documents generated in code
