@@ -10,10 +10,12 @@ import '../widgets/folder_import.dart' show FoldersCard;
 import '../widgets/save_output.dart';
 import 'batch_dialog.dart' show PendingFile;
 
-/// Work space over the folders of other programs (Loan Suite, My Vault), Google Drive and any folder added in
-/// Settings: find files, open them, save copies, share them, bring them into the app.
-/// This page never writes, moves or deletes anything in those folders. Changes are made in the program the
-/// file belongs to, so that program's own rules and permissions apply.
+/// Work space over the folders of other programs (Loan Suite, My Vault), Google Drive, the files My Vault shares
+/// through its shared folder, and any folder added in Settings: find files, open them, save copies, share them,
+/// send copies to My Vault, bring them into the app.
+/// This page never changes, moves or deletes anything in those folders. Changes are made in the program the
+/// file belongs to, so that program's own rules and permissions apply. Sending to My Vault only adds a new file
+/// to the shared folder's to-vault, which My Vault imports after the person approves there.
 class FoldersPage extends StatefulWidget {
   const FoldersPage({super.key, required this.state, required this.onImport});
   final AppState state;
@@ -27,6 +29,7 @@ class _FoldersPageState extends State<FoldersPage> {
   FolderSettings? _s;
   String? _root;
   List<FolderFile> _files = const [];
+  Map<String, VaultManifestRow> _manifest = const {};
   String _q = '';
   bool _loading = false;
 
@@ -36,7 +39,10 @@ class _FoldersPageState extends State<FoldersPage> {
     _reload();
   }
 
-  List<String> get _roots => [?_s?.drive, ...?_s?.linked];
+  /// The folder My Vault shares files in, when the shared folder is set.
+  String? get _fromVault => _s?.vaultHub == null ? null : vaultHubFromVault(_s!.vaultHub!);
+
+  List<String> get _roots => [?_s?.drive, ?_fromVault, ...?_s?.linked];
 
   Future<void> _reload() async {
     final s = await FolderSettings.load();
@@ -53,9 +59,12 @@ class _FoldersPageState extends State<FoldersPage> {
     if (r == null) return;
     setState(() => _loading = true);
     final files = Directory(r).existsSync() ? listImportable(r, allTypes: true, maxFiles: 2000) : <FolderFile>[];
+    final hub = _s?.vaultHub;
+    final manifest = hub != null && r == _fromVault ? readVaultManifest(hub) : const <String, VaultManifestRow>{};
     if (mounted) {
       setState(() {
         _files = files;
+        _manifest = manifest;
         _loading = false;
       });
     }
@@ -65,6 +74,7 @@ class _FoldersPageState extends State<FoldersPage> {
 
   String _label(String root) {
     if (root == _s?.drive) return 'Google Drive';
+    if (root == _fromVault) return 'From My Vault';
     final name = root.split(RegExp(r'[\\/]')).where((x) => x.isNotEmpty).lastOrNull ?? root;
     return name;
   }
@@ -132,6 +142,14 @@ class _FoldersPageState extends State<FoldersPage> {
           enabled: _s?.drive != null,
           onTap: () => Navigator.pop(c, 'drive'),
         ),
+        if (_s?.vaultHub != null && f.folder != _fromVault)
+          ListTile(
+            key: const Key('sendToMyVault'),
+            leading: const Icon(Icons.drive_folder_upload_rounded),
+            title: const Text('Send a copy to My Vault'),
+            subtitle: const Text('Into the shared folder. My Vault imports it after you approve there.'),
+            onTap: () => Navigator.pop(c, 'vault'),
+          ),
         ListTile(
           leading: const Icon(Icons.folder_open_rounded),
           title: const Text('Show in its folder'),
@@ -152,6 +170,13 @@ class _FoldersPageState extends State<FoldersPage> {
           _snack('Copied to $p. Open Google Drive to share it.');
         } catch (e) {
           _snack('Could not copy: $e');
+        }
+      case 'vault':
+        try {
+          final p = await sendToMyVault(_s!.vaultHub!, f.name, await File(f.path).readAsBytes());
+          _snack('Sent to My Vault as ${p.split(RegExp(r'[\\/]')).last}. Approve it in My Vault to import it.');
+        } catch (e) {
+          _snack('Could not send: $e');
         }
       case 'show':
         await showInFolder(f.path);
@@ -182,7 +207,9 @@ class _FoldersPageState extends State<FoldersPage> {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final q = _q.trim().toLowerCase();
-    final shown = q.isEmpty ? _files : _files.where((f) => f.path.toLowerCase().contains(q)).toList();
+    final shown = q.isEmpty
+        ? _files
+        : _files.where((f) => _findText(f).contains(q)).toList();
     final roots = _roots;
     return ListView(padding: const EdgeInsets.fromLTRB(24, 8, 24, 32), children: [
       Row(children: [
@@ -190,9 +217,9 @@ class _FoldersPageState extends State<FoldersPage> {
         OutlinedButton.icon(onPressed: _setUp, icon: const Icon(Icons.settings_outlined), label: const Text('Set up folders')),
       ]),
       const SizedBox(height: 4),
-      Text('Files of Loan Suite, My Vault, Google Drive and other folders you add. Open, save a copy, share, or bring '
-          'them into this app. To change a file, use the program it belongs to: this app never changes, moves or '
-          'deletes anything in these folders.', style: t.textTheme.bodyMedium),
+      Text('Files of Loan Suite, My Vault, Google Drive and other folders you add. Open, save a copy, share, send '
+          'to My Vault, or bring them into this app. To change a file, use the program it belongs to: this app '
+          'never changes, moves or deletes anything in these folders.', style: t.textTheme.bodyMedium),
       const SizedBox(height: 16),
       if (roots.isEmpty)
         SectionCard(
@@ -208,7 +235,13 @@ class _FoldersPageState extends State<FoldersPage> {
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final r in roots)
             ChoiceChip(
-              avatar: Icon(r == _s?.drive ? Icons.add_to_drive_rounded : Icons.folder_rounded, size: 18),
+              avatar: Icon(
+                  r == _s?.drive
+                      ? Icons.add_to_drive_rounded
+                      : r == _fromVault
+                          ? Icons.folder_shared_rounded
+                          : Icons.folder_rounded,
+                  size: 18),
               label: Text(_label(r)),
               tooltip: r,
               selected: r == _root,
@@ -243,8 +276,13 @@ class _FoldersPageState extends State<FoldersPage> {
                 ListTile(
                   key: Key('ff-${f.path}'),
                   leading: Icon(_icon(f.name)),
-                  title: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('${_sub(f)} · ${_size(f.size)} · ${_date(f.modified)}', maxLines: 1,
+                  title: Text(_meta(f)?.title.isNotEmpty == true ? _meta(f)!.title : f.name,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                      _meta(f) == null
+                          ? '${_sub(f)} · ${_size(f.size)} · ${_date(f.modified)}'
+                          : [f.name, if (_meta(f)!.summary.isNotEmpty) _meta(f)!.summary, _size(f.size)].join(' · '),
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis),
                   onTap: () => _open(f),
                   trailing: Wrap(spacing: 2, children: [
@@ -267,6 +305,15 @@ class _FoldersPageState extends State<FoldersPage> {
       ],
     ]);
   }
+
+  /// What the search box looks in: the path, and for files My Vault shared, their title and reference.
+  String _findText(FolderFile f) {
+    final m = _meta(f);
+    return (m == null ? f.path : '${f.path} ${m.title} ${m.summary}').toLowerCase();
+  }
+
+  /// What My Vault's manifest says about a file it shared (title, reference, date), if anything.
+  VaultManifestRow? _meta(FolderFile f) => f.folder == _fromVault ? _manifest[f.name] : null;
 
   String _sub(FolderFile f) {
     final rel = f.path.substring(f.folder.length).replaceAll(RegExp(r'^[\\/]+'), '');

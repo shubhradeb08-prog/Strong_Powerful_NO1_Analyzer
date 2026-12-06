@@ -270,3 +270,15 @@ under **Set up folders** (for example Loan Suite's and My Vault's data folders).
 - **Change it**: the app opens the program the file belongs to (for example My Vault), so that program's
   admin and permissions decide. Document Analyzer itself never changes, moves or deletes anything in these
   folders.
+
+### My Vault shared folder
+
+My Vault's **Permission center** has a **Shared folder**: one folder that My Vault, Loan Suite and Document
+Analyzer all use. Choose the same folder in Document Analyzer under **Set up folders → My Vault shared folder**.
+
+- **From My Vault**: files My Vault puts in the shared folder's `from-vault` show on the Folders page under
+  their My Vault titles, with reference and date from My Vault's `manifest.json`. They are only read here.
+- **Send to My Vault**: in **Share** on the Folders page (for example a Loan Suite output) and in **Save** for
+  files the app makes. A copy goes into `to-vault`; an existing file is never replaced. In My Vault, press
+  **Import from to-vault** and approve the files you want.
+- My Vault on the phone keeps its files in its own storage and does not use the shared folder.

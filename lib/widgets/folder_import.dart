@@ -12,7 +12,8 @@ Future<String?> _pickFolder(String title) async {
   return u?.toFilePath();
 }
 
-/// Settings: the Google Drive folder and the folders documents are imported from (read only).
+/// Settings: the Google Drive folder, the My Vault shared folder and the folders documents are imported from
+/// (read only).
 class FoldersCard extends StatefulWidget {
   const FoldersCard({super.key});
   @override
@@ -70,6 +71,43 @@ class _FoldersCardState extends State<FoldersCard> {
             child: const Text('Choose'),
           ),
           IconButton(tooltip: 'Refresh', onPressed: () => setState(() {}), icon: const Icon(Icons.refresh_rounded)),
+        ]),
+      ),
+      const SizedBox(height: 8),
+      Text('My Vault shared folder', style: t.textTheme.titleSmall),
+      ListTile(
+        key: const Key('vaultHubTile'),
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.folder_shared_rounded),
+        title: Text(s.vaultHub ?? 'Not set'),
+        subtitle: Text(s.vaultHub == null
+            ? 'Choose the same folder as "Shared folder" in My Vault\'s Permission center. Files My Vault shares '
+                'then show under Folders, and you can send files to My Vault.'
+            : Directory(s.vaultHub!).existsSync()
+                ? 'Files My Vault shares (from-vault) show under Folders and are only read. Files you send to My '
+                    'Vault go into to-vault, and My Vault imports them after you approve there.'
+                : 'Not found on this computer. Choose the folder again.'),
+        isThreeLine: true,
+        trailing: Wrap(spacing: 6, children: [
+          if (s.vaultHub != null)
+            TextButton(
+              key: const Key('vaultHubClear'),
+              onPressed: () {
+                s.vaultHub = null;
+                _save();
+              },
+              child: const Text('Remove'),
+            ),
+          OutlinedButton(
+            key: const Key('vaultHubChoose'),
+            onPressed: () async {
+              final p = await _pickFolder('Choose the My Vault shared folder');
+              if (p == null) return;
+              s.vaultHub = p;
+              await _save();
+            },
+            child: const Text('Choose'),
+          ),
         ]),
       ),
       const SizedBox(height: 8),

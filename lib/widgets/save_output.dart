@@ -8,11 +8,13 @@ import '../services/api_client.dart';
 import '../services/folders.dart';
 
 /// Where to keep a file the app made (a filled bank format, a loan check workbook):
-/// this computer, the Vault (with a vault entry), or Google Drive (through Google Drive for desktop).
+/// this computer, the Vault (with a vault entry), Google Drive (through Google Drive for desktop), or My Vault
+/// (a copy in the shared folder's to-vault, which My Vault imports after the person approves there).
 Future<void> saveOutput(BuildContext context, ApiClient api, Uint8List bytes, String name, String mime,
     {String title = 'Save', String driveSub = 'Loan files'}) async {
   final folders = await FolderSettings.load();
   final drive = folders.drive;
+  final hub = folders.vaultHub;
   if (!context.mounted) return;
   final where = await showDialog<String>(
     context: context,
@@ -43,6 +45,14 @@ Future<void> saveOutput(BuildContext context, ApiClient api, Uint8List bytes, St
           enabled: drive != null,
           onTap: () => Navigator.pop(c, 'drive'),
         ),
+        if (hub != null)
+          ListTile(
+            key: const Key('saveMyVault'),
+            leading: const Icon(Icons.drive_folder_upload_rounded),
+            title: const Text('Send to My Vault'),
+            subtitle: const Text('A copy goes into the shared folder. My Vault imports it after you approve there.'),
+            onTap: () => Navigator.pop(c, 'myvault'),
+          ),
       ],
     ),
   );
@@ -61,6 +71,10 @@ Future<void> saveOutput(BuildContext context, ApiClient api, Uint8List bytes, St
       case 'drive':
         final p = await saveIntoFolder(drive!, name, bytes, sub: driveSub);
         messenger.showSnackBar(SnackBar(content: Text('Saved to $p. Google Drive will upload it.')));
+      case 'myvault':
+        final p = await sendToMyVault(hub!, name, bytes);
+        messenger.showSnackBar(SnackBar(content: Text('Sent to My Vault as ${p.split(RegExp(r'[\\/]')).last}. '
+            'Approve it in My Vault to import it.')));
     }
   } on ApiException catch (e) {
     messenger.showSnackBar(SnackBar(content: Text(e.message)));

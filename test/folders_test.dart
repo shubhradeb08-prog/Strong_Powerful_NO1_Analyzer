@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -40,5 +41,58 @@ void main() {
     await File('${root.path}/app.db').writeAsBytes([1]);
     expect(listImportable(root.path, allTypes: true).map((f) => f.name).toSet(), {'ledger.xlsx', 'nid.jpg'});
     expect(listImportable(root.path).map((f) => f.name).toSet(), {'nid.jpg'});
+  });
+
+  group('My Vault shared folder', () {
+    test('My Vault\'s manifest gives titles and references; a damaged one gives none', () async {
+      final hub = await Directory.systemTemp.createTemp('hub_');
+      addTearDown(() => hub.delete(recursive: true));
+      await Directory(vaultHubFromVault(hub.path)).create();
+      await File('${vaultHubFromVault(hub.path)}/manifest.json').writeAsString(jsonEncode([
+        {
+          'file': 'Rupali Bank Circular 12.pdf',
+          'title': 'Rupali Bank Circular 12 (05.11.2026)',
+          'refNo': 'RB/12',
+          'refDate': '2026-11-05',
+          'issuer': 'Rupali Bank',
+          'category': 'Bank circulars',
+          'sent': '2026-12-06T10:00:00Z',
+        },
+        {'title': 'no file name, skipped'},
+        'not a row',
+      ]));
+      final m = readVaultManifest(hub.path);
+      expect(m.keys, ['Rupali Bank Circular 12.pdf']);
+      expect(m.values.first.title, 'Rupali Bank Circular 12 (05.11.2026)');
+      expect(m.values.first.summary, 'Ref RB/12 · 2026-11-05 · Rupali Bank');
+
+      await File('${vaultHubFromVault(hub.path)}/manifest.json').writeAsString('{broken');
+      expect(readVaultManifest(hub.path), isEmpty);
+      expect(readVaultManifest('${hub.path}/missing'), isEmpty);
+    });
+
+    test('sending to My Vault only adds new files to to-vault', () async {
+      final hub = await Directory.systemTemp.createTemp('hub_');
+      addTearDown(() => hub.delete(recursive: true));
+      await Directory(vaultHubFromVault(hub.path)).create();
+      await File('${vaultHubFromVault(hub.path)}/shared.pdf').writeAsBytes([9]);
+      final a = await sendToMyVault(hub.path, 'loan check: Karim.xlsx', Uint8List.fromList([1]));
+      final withSep = '${hub.path}${Platform.pathSeparator}';
+      final b = await sendToMyVault(withSep, 'loan check: Karim.xlsx', Uint8List.fromList([2]));
+      expect(File(a).parent.path, vaultHubToVault(hub.path));
+      expect(a.endsWith('loan check- Karim.xlsx'), isTrue);
+      expect(b.endsWith('loan check- Karim (2).xlsx'), isTrue);
+      expect(await File(a).readAsBytes(), [1]);
+      expect(await File(b).readAsBytes(), [2]);
+      expect(await File('${vaultHubFromVault(hub.path)}/shared.pdf').readAsBytes(), [9]);
+    });
+
+    test('sending fails when the shared folder is gone, and makes nothing', () async {
+      final hub = await Directory.systemTemp.createTemp('hub_');
+      final gone = hub.path;
+      await hub.delete();
+      await expectLater(sendToMyVault(gone, 'a.pdf', Uint8List.fromList([1])), throwsA(isA<FileSystemException>()));
+      expect(Directory(gone).existsSync(), isFalse);
+    });
   });
 }
