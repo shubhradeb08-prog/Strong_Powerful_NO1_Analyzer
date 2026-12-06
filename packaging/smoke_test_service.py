@@ -11,7 +11,42 @@ import urllib.request
 
 PORT = 8791
 exe = sys.argv[1]
+# The packaged service has no console; it writes everything to this log (see ocr_service/server_main.py).
+_base = os.environ.get("LOCALAPPDATA")
+LOG = (os.path.join(_base, "DocAnalyzer") if _base else os.path.join(os.path.expanduser("~"), ".docanalyzer"))
+LOG = os.path.join(LOG, "logs", "service.log")
+_log_start = os.path.getsize(LOG) if os.path.exists(LOG) else 0
+
+
+def show_service_log() -> None:
+    """Print what the service logged during this test, so a crash shows its reason in CI."""
+    if not os.path.exists(LOG):
+        print("(no service log found at", LOG, ")")
+        return
+    with open(LOG, encoding="utf-8", errors="replace") as f:
+        f.seek(_log_start)
+        lines = f.read().splitlines()
+    print(f"---- last {min(len(lines), 80)} lines of the service log ----")
+    print("\n".join(lines[-80:]))
+    print("---- end of service log ----")
+
+
+def get_json(path: str, timeout: float = 10):
+    """GET a JSON answer; if the service has stopped, say so with its exit code instead of a bare traceback."""
+    for attempt in range(3):
+        if proc.poll() is not None:
+            sys.exit(f"the service stopped (exit code {proc.returncode}) while the test was asking for {path}")
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{PORT}{path}", timeout=timeout) as r:
+                return json.load(r)
+        except OSError:  # URLError wraps "connection refused"
+            if attempt == 2:
+                raise
+            time.sleep(2)
+
+
 proc = subprocess.Popen([exe, "--port", str(PORT)])
+ok = False
 try:
     deadline = time.time() + 180
     while True:
@@ -54,7 +89,7 @@ try:
                                  {"Content-Type": f"multipart/form-data; boundary={b}"})
     doc = json.load(urllib.request.urlopen(req, timeout=30))
     for _ in range(150):
-        job = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/jobs/{doc['job_id']}", timeout=10))
+        job = get_json(f"/jobs/{doc['job_id']}")
         if job["status"] in ("completed", "failed", "cancelled"):
             break
         time.sleep(2)
@@ -94,5 +129,8 @@ try:
     if conv["text"] != "Kwig":
         sys.exit("the SutonnyMJ converter is not working in the packaged service")
     print("smoke test passed")
+    ok = True
 finally:
+    if not ok:
+        show_service_log()
     proc.kill()
