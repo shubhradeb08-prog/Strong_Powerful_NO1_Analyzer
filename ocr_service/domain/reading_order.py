@@ -38,28 +38,46 @@ def _columns(boxes: list[tuple[int, BBox]]) -> list[list[tuple[int, BBox]]]:
     return [sorted(cols[i], key=lambda t: (t[1].y0, t[1].x0)) for i in order]
 
 
-def order_boxes(boxes: Sequence[BBox], full_width: float = 0.6) -> list[int]:
-    """Return indices of `boxes` in reading order."""
+def _spans_multiple_columns(b: BBox, spans: list[tuple[float, float]]) -> bool:
+    hits = sum(1 for s0, s1 in spans if _overlap_1d(b.x0, b.x1, s0, s1) > 0.15 * (s1 - s0))
+    return hits >= 2
+
+
+def order_boxes(boxes: Sequence[BBox], full_width: float = 0.6, background_area: float = 0.5) -> list[int]:
+    """Return indices of `boxes` in reading order.
+
+    - Background-sized boxes (e.g. a full-page scan image) come first and do
+      not take part in ordering.
+    - Separators are wide, short blocks (titles, footers, full-width
+      paragraphs) or blocks that straddle two or more columns.
+    """
     items = list(enumerate(boxes))
     if not items:
         return []
-    separators = sorted([t for t in items if t[1].width >= full_width], key=lambda t: t[1].y0)
-    others = [t for t in items if t[1].width < full_width]
+    background = [i for i, b in items if b.area >= background_area]
+    rest = [(i, b) for i, b in items if b.area < background_area]
 
-    result: list[int] = []
-    prev_y = -1.0
-    bands = separators + [(None, None)]
-    for sep in bands:
-        limit = sep[1].y0 if sep[1] is not None else 2.0
-        band = [t for t in others if prev_y <= _center_y(t[1]) < limit]
+    def is_wide(b: BBox) -> bool:
+        return b.width >= full_width and b.height <= 0.15
+
+    narrow = [t for t in rest if not is_wide(t[1])]
+    spans = [(min(b.x0 for _, b in col), max(b.x1 for _, b in col)) for col in _columns(narrow)]
+    seps = [t for t in rest if is_wide(t[1]) or (len(spans) >= 2 and _spans_multiple_columns(t[1], spans))]
+    sep_ids = {i for i, _ in seps}
+    others = [t for t in rest if t[0] not in sep_ids]
+    seps.sort(key=lambda t: _center_y(t[1]))
+
+    result: list[int] = list(background)
+    prev = -1.0
+    for sep in seps + [None]:
+        limit = _center_y(sep[1]) if sep is not None else 2.0
+        band = [t for t in others if prev <= _center_y(t[1]) < limit]
         for col in _columns(band):
             result.extend(i for i, _ in col)
-        if sep[0] is not None:
+        if sep is not None:
             result.append(sep[0])
-            prev_y = _center_y(sep[1])
-    # anything not captured (should not happen) appended deterministically
-    missing = [i for i, _ in items if i not in set(result)]
-    return result + sorted(missing, key=lambda i: (boxes[i].y0, boxes[i].x0))
+            prev = limit
+    return result
 
 
 def _center_y(b: BBox) -> float:

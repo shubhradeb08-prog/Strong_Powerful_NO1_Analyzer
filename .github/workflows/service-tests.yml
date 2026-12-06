@@ -13,3 +13,14 @@ jobs:
           python-version: "3.13"
       - run: pip install -r ocr_service/requirements-dev.txt
       - run: python -m pytest
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
