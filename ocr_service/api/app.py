@@ -115,6 +115,11 @@ def create_app(settings: Optional[Settings] = None, registry: Optional[ProviderR
 
     register_loan_routes(app, TemplateStore(settings.data_dir / "_templates"), _doc)
 
+    from ..loansuite.setup_book import ProfileStore
+    from .loansuite_routes import register as register_loansuite_routes
+
+    register_loansuite_routes(app, ProfileStore(settings.data_dir / "_loansuite"), _doc)
+
     from .ai_bridge_routes import register as register_ai_bridge
 
     register_ai_bridge(app, _doc, storage)

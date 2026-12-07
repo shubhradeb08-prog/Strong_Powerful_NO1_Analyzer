@@ -120,12 +120,12 @@ def test_low_confidence_value_needs_checking():
 def test_custom_templates(tmp_path):
     store = TemplateStore(tmp_path / "t")
     t = store.create("Agri loan", [{"label": "Father's Name"}, {"key": "loan_amount", "required": False},
-                                   {"label": "Land Area"}])
-    assert t["id"] == "my_agri_loan" and [f["key"] for f in t["fields"]] == ["father", "loan_amount", "custom:Land Area"]
+                                   {"label": "Crop Type"}])
+    assert t["id"] == "my_agri_loan" and [f["key"] for f in t["fields"]] == ["father", "loan_amount", "custom:Crop Type"]
     assert store.create("Agri loan", [{"key": "nid"}])["id"] == "my_agri_loan_2"  # never overwrites
-    d = _doc("d" * 32, "a.png", ["Land Area: 2 bigha", "Father's Name: Abdul"])
+    d = _doc("d" * 32, "a.png", ["Crop Type: Boro rice", "Father's Name: Abdul"])
     rows = {r["label"]: r for r in check_loan_file([d], store.get("my_agri_loan"))["rows"]}
-    assert rows["Land Area"]["value"] == "2 bigha" and rows["Father's Name"]["value"] == "Abdul"
+    assert rows["Crop Type"]["value"] == "Boro rice" and rows["Father's Name"]["value"] == "Abdul"
     with pytest.raises(TemplateError):
         store.delete("nid_card")
     store.delete("my_agri_loan")

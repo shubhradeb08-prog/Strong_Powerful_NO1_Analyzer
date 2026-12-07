@@ -1,0 +1,76 @@
+﻿paper_id,doc_type,language,template,label,key,value,loansuite_key
+loan_application_en,loan_application,en,loan_application,Applicant Name,name,Md. Shafiqul Islam,proprietor_name_bn / borrower_name_en
+loan_application_en,loan_application,en,loan_application,Father's Name,father,Md. Abdul Jalil,father_name
+loan_application_en,loan_application,en,loan_application,Mother's Name,mother,Rokeya Begum,mother_name
+loan_application_en,loan_application,en,loan_application,Date of Birth,date_of_birth,12/08/1985,date_of_birth
+loan_application_en,loan_application,en,loan_application,NID No,nid,9990012345,nid_no
+loan_application_en,loan_application,en,loan_application,Mobile No,mobile,01900000001,mobile_no
+loan_application_en,loan_application,en,loan_application,Address,address,"Vill. Nilkantapur, Shaplapur, Mymensingh",present_address
+loan_application_en,loan_application,en,loan_application,Occupation,occupation,Poultry Farmer,occupation
+loan_application_en,loan_application,en,loan_application,Monthly Income,monthly_income,"45,000",monthly_income
+loan_application_en,loan_application,en,loan_application,Loan Amount,loan_amount,"350,000",loan_amount
+loan_application_en,loan_application,en,loan_application,In Words,amount_in_words,Three Lakh Fifty Thousand Taka Only,
+loan_application_en,loan_application,en,loan_application,Purpose of Loan,loan_purpose,Poultry shed expansion,loan_purpose
+loan_application_en,loan_application,en,loan_application,Loan Tenure,tenure,36 months,tenure_months
+loan_application_en,loan_application,en,loan_application,Account No,account_no,1001000012345,account_no
+loan_application_en,loan_application,en,loan_application,Guarantor Name,guarantor,Kamal Hossain,guarantor_name_bn
+loan_application_en,loan_application,en,loan_application,Branch,branch,Shaplapur,branch_name
+loan_application_en,loan_application,en,loan_application,Date,date,10/11/2026,
+loan_application_bn,loan_application,bn,loan_application,আবেদনকারীর নাম,name,মোঃ শফিকুল ইসলাম,proprietor_name_bn / borrower_name_en
+loan_application_bn,loan_application,bn,loan_application,পিতার নাম,father,মোঃ আব্দুল জলিল,father_name
+loan_application_bn,loan_application,bn,loan_application,মাতার নাম,mother,রোকেয়া বেগম,mother_name
+loan_application_bn,loan_application,bn,loan_application,জন্ম তারিখ,date_of_birth,১২/০৮/১৯৮৫,date_of_birth
+loan_application_bn,loan_application,bn,loan_application,জাতীয় পরিচয়পত্র নম্বর,nid,৯৯৯০০১২৩৪৫,nid_no
+loan_application_bn,loan_application,bn,loan_application,মোবাইল নম্বর,mobile,০১৯০০০০০০০১,mobile_no
+loan_application_bn,loan_application,bn,loan_application,ঠিকানা,address,"গ্রাম নীলকান্তপুর, শাপলাপুর, ময়মনসিংহ",present_address
+loan_application_bn,loan_application,bn,loan_application,পেশা,occupation,পোল্ট্রি খামারি,occupation
+loan_application_bn,loan_application,bn,loan_application,মাসিক আয়,monthly_income,"৪৫,০০০ টাকা",monthly_income
+loan_application_bn,loan_application,bn,loan_application,ঋণের পরিমাণ,loan_amount,"৩,৫০,০০০ টাকা",loan_amount
+loan_application_bn,loan_application,bn,loan_application,টাকা (কথায়),amount_in_words,তিন লক্ষ পঞ্চাশ হাজার টাকা মাত্র,
+loan_application_bn,loan_application,bn,loan_application,ঋণের উদ্দেশ্য,loan_purpose,পোল্ট্রি শেড সম্প্রসারণ,loan_purpose
+loan_application_bn,loan_application,bn,loan_application,ঋণের মেয়াদ,tenure,৩৬ মাস,tenure_months
+loan_application_bn,loan_application,bn,loan_application,হিসাব নম্বর,account_no,১০০১০০০০১২৩৪৫,account_no
+loan_application_bn,loan_application,bn,loan_application,জামিনদারের নাম,guarantor,কামাল হোসেন,guarantor_name_bn
+loan_application_bn,loan_application,bn,loan_application,শাখা,branch,শাপলাপুর,branch_name
+loan_application_bn,loan_application,bn,loan_application,তারিখ,date,১০/১১/২০২৬,
+sanction_letter_en,sanction_letter,en,sanction_letter,Date,date,24/11/2026,
+sanction_letter_en,sanction_letter,en,sanction_letter,Customer Name,name,Md. Shafiqul Islam,proprietor_name_bn / borrower_name_en
+sanction_letter_en,sanction_letter,en,sanction_letter,Account No,account_no,1001000012345,account_no
+sanction_letter_en,sanction_letter,en,sanction_letter,Sanctioned Amount,loan_amount,"350,000",loan_amount
+sanction_letter_en,sanction_letter,en,sanction_letter,In Words,amount_in_words,Three Lakh Fifty Thousand Taka Only,
+sanction_letter_en,sanction_letter,en,sanction_letter,Rate of Interest,interest_rate,12% per annum,interest_rate
+sanction_letter_en,sanction_letter,en,sanction_letter,Loan Tenure,tenure,36 months,tenure_months
+sanction_letter_en,sanction_letter,en,sanction_letter,Monthly Installment,installment,"11,625",installment_amount
+sanction_letter_en,sanction_letter,en,sanction_letter,Branch,branch,Shaplapur,branch_name
+khatian_bn,land_record_khatian,bn,,খতিয়ান নং,khatian_no,২১৭,row.khatian_brs
+khatian_bn,land_record_khatian,bn,,মৌজা,mouza,নীলকান্তপুর,land_mouza
+khatian_bn,land_record_khatian,bn,,জে.এল. নং,jl_no,৪৩,land_jl_no
+khatian_bn,land_record_khatian,bn,,উপজেলা,upazila,শাপলাপুর,land_upazila
+khatian_bn,land_record_khatian,bn,,জেলা,district,ময়মনসিংহ,land_district
+khatian_bn,land_record_khatian,bn,,মালিকের নাম,owner_name,মোঃ আব্দুল জলিল,land_owner_name
+khatian_bn,land_record_khatian,bn,,পিতা,father,মৃত ইদ্রিস আলী,
+khatian_bn,land_record_khatian,bn,,অংশ,share,১.০০০,
+khatian_bn,land_record_khatian,bn,,মোট জমি,land_area,৪১ শতাংশ,land_total_area
+mutation_bn,land_mutation_order,bn,,মোকদ্দমা নং,mutation_case_no,৮৪২/২০২৫-২৬,mutation_case_no_date
+mutation_bn,land_mutation_order,bn,,আবেদনকারীর নাম,name,মোঃ শফিকুল ইসলাম,
+mutation_bn,land_mutation_order,bn,,পিতার নাম,father,মোঃ আব্দুল জলিল,
+mutation_bn,land_mutation_order,bn,,মৌজা,mouza,নীলকান্তপুর,land_mouza
+mutation_bn,land_mutation_order,bn,,জে.এল. নং,jl_no,৪৩,land_jl_no
+mutation_bn,land_mutation_order,bn,,পূর্বের খতিয়ান নং,old_khatian_no,২১৭,
+mutation_bn,land_mutation_order,bn,,নতুন খতিয়ান নং,new_khatian_no,৮৫৬,row.mutation_khatian
+mutation_bn,land_mutation_order,bn,,দাগ নং,dag_no,"১০৪৫, ১০৪৭",row.dag_brs
+mutation_bn,land_mutation_order,bn,,জমির পরিমাণ,land_area,৪১ শতাংশ,land_total_area
+mutation_bn,land_mutation_order,bn,,হস্তান্তরের সূত্র,transfer_basis,হেবা দলিল নং ৫৬৭৮/২০২৫,land_deed_no_date
+mutation_bn,land_mutation_order,bn,,আদেশের তারিখ,order_date,১৫/০৯/২০২৫,mutation_case_no_date
+dakhila_bn,land_tax_receipt,bn,,রসিদ নং,receipt_no,০০৪৫১২,dakhila_no_date
+dakhila_bn,land_tax_receipt,bn,,হোল্ডিং নং,holding_no,৩১২,
+dakhila_bn,land_tax_receipt,bn,,খতিয়ান নং,khatian_no,৮৫৬,row.khatian_brs
+dakhila_bn,land_tax_receipt,bn,,মৌজা,mouza,নীলকান্তপুর,land_mouza
+dakhila_bn,land_tax_receipt,bn,,মালিকের নাম,owner_name,মোঃ শফিকুল ইসলাম,land_owner_name
+dakhila_bn,land_tax_receipt,bn,,জমির পরিমাণ,land_area,৪১ শতাংশ,land_total_area
+dakhila_bn,land_tax_receipt,bn,,অর্থবছর,fiscal_year,২০২৬-২৭,land_tax_paid_year
+dakhila_bn,land_tax_receipt,bn,,বকেয়া,arrears,০ টাকা,
+dakhila_bn,land_tax_receipt,bn,,হাল দাবি,current_demand,২৪০ টাকা,
+dakhila_bn,land_tax_receipt,bn,,মোট আদায়,total_paid,২৪০ টাকা,
+dakhila_bn,land_tax_receipt,bn,,টাকা (কথায়),amount_in_words,দুই শত চল্লিশ টাকা মাত্র,
+dakhila_bn,land_tax_receipt,bn,,পরিশোধের তারিখ,payment_date,০৫/১০/২০২৬,dakhila_no_date

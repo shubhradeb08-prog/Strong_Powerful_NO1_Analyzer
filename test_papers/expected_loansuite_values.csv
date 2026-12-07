@@ -1,0 +1,40 @@
+﻿where,key,value,from
+case,proprietor_name_bn,মোঃ শফিকুল ইসলাম,loan_application_bn
+case,borrower_name_en,Md. Shafiqul Islam,loan_application_en
+case,father_name,মোঃ আব্দুল জলিল,loan_application_bn
+case,mother_name,রোকেয়া বেগম,loan_application_bn
+case,date_of_birth,12.08.1985,loan_application_en
+case,nid_no,9990012345,loan_application_en
+case,mobile_no,01900000001,loan_application_en
+case,present_address,"গ্রাম নীলকান্তপুর, শাপলাপুর, ময়মনসিংহ",loan_application_bn
+case,occupation,পোল্ট্রি খামারি,loan_application_bn
+case,monthly_income,45000,loan_application_en
+case,branch_name,শাপলাপুর,loan_application_bn
+case,account_no,1001000012345,loan_application_en
+case,sanction_ref_no,NBP/SHP/LN/2026/0417,sanction_letter_en
+case,loan_amount,350000,loan_application_en
+case,interest_rate,12,sanction_letter_en
+case,tenure_months,36,loan_application_en
+case,installment_amount,11625,sanction_letter_en
+case,loan_purpose,পোল্ট্রি শেড সম্প্রসারণ,loan_application_bn
+guarantor 1,guarantor_name_bn,কামাল হোসেন,loan_application_bn
+tofsil 1,land_district,ময়মনসিংহ,khatian_bn
+tofsil 1,land_upazila,শাপলাপুর,khatian_bn
+tofsil 1,land_mouza,নীলকান্তপুর,khatian_bn
+tofsil 1,land_jl_no,43,khatian_bn
+tofsil 1,land_owner_name,মোঃ আব্দুল জলিল,khatian_bn
+tofsil 1,land_deed_no_date,5678/2025,mutation_bn
+tofsil 1,mutation_case_no_date,"842/2025-26, তাং 15.09.2025",mutation_bn
+tofsil 1,dakhila_no_date,"004512, তাং 05.10.2026",dakhila_bn
+tofsil 1,land_tax_paid_year,২০২৬-২৭,dakhila_bn
+tofsil 1,land_total_area,0.4100,computed
+tofsil 1 dag row 1,row.khatian_brs,217,"khatian_bn, mutation_bn"
+tofsil 1 dag row 1,row.mutation_khatian,856,"khatian_bn, mutation_bn"
+tofsil 1 dag row 1,row.dag_brs,1045,"khatian_bn, mutation_bn"
+tofsil 1 dag row 1,row.land_class,নাল,"khatian_bn, mutation_bn"
+tofsil 1 dag row 1,row.area,0.3300,"khatian_bn, mutation_bn"
+tofsil 1 dag row 2,row.khatian_brs,217,"khatian_bn, mutation_bn"
+tofsil 1 dag row 2,row.mutation_khatian,856,"khatian_bn, mutation_bn"
+tofsil 1 dag row 2,row.dag_brs,1047,"khatian_bn, mutation_bn"
+tofsil 1 dag row 2,row.land_class,ভিটি,"khatian_bn, mutation_bn"
+tofsil 1 dag row 2,row.area,0.0800,"khatian_bn, mutation_bn"
